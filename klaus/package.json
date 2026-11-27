@@ -26,7 +26,7 @@
 		"appId": "com.divine.klaus",
 		"productName": "Klaus",
 		"files": ["src/**/*", "package.json"],
-		"asarUnpack": ["node_modules/onnxruntime-node/**", "node_modules/sharp/**"],
+		"asarUnpack": ["node_modules/onnxruntime-node/**", "node_modules/sharp/**", "src/main/mt5_bridge.py"],
 		"win": { "target": "nsis" },
 		"mac": {
 			"target": "dmg",

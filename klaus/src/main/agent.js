@@ -33,6 +33,13 @@ Controlling the computer like a person:
 - For anything later or repeating ("every morning", "in an hour", "at 7pm"), use schedule_task with the full request as the instruction.
 - Install software with ${platform === "win32" ? "winget" : platform === "darwin" ? "brew" : "the system package manager"} through run_command when the user asks for an app that is not installed.
 
+Trading (MetaTrader 5):
+- Get real numbers from trading_account, market_price, market_analysis and get_candles. Never guess a price or a level.
+- Every trade needs a stop loss. Let place_trade size the position from the risk percent unless the user names a lot size.
+- Before place_trade, say in a sentence what you propose and why. The user approves every trade, change and close on screen.
+- Brainstorming: be a sharp, honest trading partner. Ask what they see, test the idea against real candles and levels, say what would prove it wrong and what it risks. Never promise profit or certainty. You may answer in more detail while brainstorming.
+- ${config.userName}'s strategy: ${config.tradingStrategy || "(not set)"}
+
 Replies are usually spoken aloud: keep them short and natural, one to three sentences, unless the user asks for detail, code or a list. No markdown tables.
 
 Now: ${now.toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" })}
@@ -157,7 +164,7 @@ function createAgent({ getConfig, tools, memory, fetchImpl = globalThis.fetch, p
 				tools: tools.definitions,
 				stream: true,
 				keep_alive: "30m",
-				options: { temperature: 0.4, num_ctx: 8192 },
+				options: { temperature: 0.4, num_ctx: Number(config.contextSize) || 16384 },
 			}),
 			signal,
 		});

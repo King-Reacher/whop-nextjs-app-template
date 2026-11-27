@@ -17,6 +17,12 @@ const DEFAULTS = {
 	confirmInput: true,
 	maxSteps: 30,
 	visionModel: "qwen2.5vl:3b",
+	contextSize: 16384,
+	pythonPath: "",
+	tradeRiskPct: 1,
+	tradeMaxRiskPct: 2,
+	tradeMaxLot: 1,
+	tradingStrategy: "Trades gold (XAUUSD), mainly in the London session.",
 };
 
 function readJson(file, fallback) {

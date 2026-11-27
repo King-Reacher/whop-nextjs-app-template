@@ -356,9 +356,12 @@ api.onSpeechStatus((s) => {
 	}
 });
 
-api.onConfirm(({ id, title, detail, allowTask }) => {
+api.onConfirm(({ id, title, detail, allowTask, kind }) => {
 	const modal = $("confirm-modal");
 	$("confirm-task").hidden = !allowTask;
+	$("confirm-card").classList.toggle("trade", kind === "trade");
+	$("confirm-card").classList.toggle("warn", kind !== "trade");
+	$("confirm-kicker").textContent = kind === "trade" ? "Trade approval" : "Permission needed";
 	$("confirm-title").textContent = title;
 	$("confirm-detail").textContent = detail;
 	modal.hidden = false;
@@ -496,7 +499,7 @@ $("settings-form").addEventListener("submit", async (e) => {
 	const patch = {};
 	for (const el of e.target.elements) {
 		if (!el.name) continue;
-		patch[el.name] = el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value.trim();
+		patch[el.name] = el.type === "checkbox" ? el.checked : el.type === "range" || el.type === "number" ? Number(el.value) : el.value.trim();
 	}
 	if (!patch.wakeWord) patch.wakeWord = "klaus, niklaus";
 	const wasListening = config.alwaysListening;

@@ -97,8 +97,8 @@
 	</footer>
 
 	<div class="modal" id="confirm-modal" hidden>
-		<div class="modal-card warn">
-			<div class="modal-kicker">Permission needed</div>
+		<div class="modal-card warn" id="confirm-card">
+			<div class="modal-kicker" id="confirm-kicker">Permission needed</div>
 			<h2 id="confirm-title">Run this command?</h2>
 			<pre id="confirm-detail"></pre>
 			<div class="modal-actions">
@@ -132,6 +132,12 @@
 				<label>Vision model<input name="visionModel"><small>Lets Klaus read your screen. Install: ollama pull qwen2.5vl:3b</small></label>
 				<label>Voice<select name="voiceName" id="voice-select"></select></label>
 				<label>Speaking speed<input type="range" name="speechRate" min="0.7" max="1.4" step="0.05"></label>
+				<div class="section-title wide">Trading (MetaTrader 5)</div>
+				<label class="wide">Your trading strategy <textarea name="tradingStrategy" rows="2"></textarea><small>Klaus uses this when analysing and brainstorming with you.</small></label>
+				<label>Default risk per trade (%)<input name="tradeRiskPct" type="number" min="0.1" max="10" step="0.1"></label>
+				<label>Maximum risk per trade (%)<input name="tradeMaxRiskPct" type="number" min="0.1" max="10" step="0.1"><small>Trades above this are refused.</small></label>
+				<label>Maximum lot size<input name="tradeMaxLot" type="number" min="0.01" step="0.01"></label>
+				<label>Python command<input name="pythonPath" placeholder="python"><small>Leave empty unless Python is somewhere unusual.</small></label>
 				<div class="checks wide">
 					<label class="check"><input type="checkbox" name="speakReplies"> Speak replies out loud</label>
 					<label class="check"><input type="checkbox" name="alwaysListening"> Always listen for the wake word</label>

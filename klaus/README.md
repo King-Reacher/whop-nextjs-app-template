@@ -63,6 +63,43 @@ npm start
 
 The first time you talk to it, Klaus downloads its speech recognition model (about 80 MB). After that, everything works offline except web search.
 
+## Trading with MetaTrader 5
+
+Klaus can read your MT5 account, analyse the market, brainstorm ideas with you, and place and manage trades. **You approve every trade, change and close on screen.** Nothing reaches your broker until you click Approve, and no setting can turn that off.
+
+![Trade approval](docs/trade.png)
+
+| Ask it to... | Example |
+| --- | --- |
+| Check your account | "How's my account?", "What trades do I have open?" |
+| Get prices | "What's gold at?" |
+| Analyse | "Analyse gold", "Is EURUSD overbought on H4?" |
+| Brainstorm | "I think gold sweeps the Asian low then rallies. Talk me through it." |
+| Size a position | "How many lots for a $5 stop at 1% risk?" |
+| Trade | "Buy gold with a stop under 2640 and a 1:3 target" |
+| Manage trades | "Move my stop to break even", "Close half of my gold trade", "Cancel my pending order" |
+| Review | "How did I do this week?" |
+| Watch the market | "Every weekday at 8am, analyse gold and tell me if there's a setup" |
+
+Setup (Windows):
+
+1. Install MetaTrader 5 from your broker, log in, and click the **Algo Trading** button so it turns green.
+2. Install Python 3 from python.org. On the first installer screen, tick **Add python.exe to PATH**.
+3. Open a terminal and run: `pip install MetaTrader5`
+4. Ask Klaus: "How's my trading account?"
+
+Klaus connects to the MT5 terminal that is already open and logged in, so it never asks for or stores your password.
+
+Built-in safety, enforced in code:
+
+- Every new trade needs a stop loss, on the correct side of the entry.
+- The lot size comes from your risk percent and the broker's own tick value, rounded down, never up.
+- Trades above your maximum risk percent or maximum lot size are refused. Set both in Settings, under Trading.
+- The approval shows the exact lots, risk in money and percent, reward, risk to reward ratio, and whether the account is demo or real.
+- Prices, levels and indicators are calculated from MT5 data in code, not guessed by the AI.
+
+Start on a demo account until you trust how it works. The AI can still misjudge a setup: treat its ideas as a second opinion, not advice. MetaTrader 5's Python connection only works on Windows.
+
 ## Permissions for typing, clicking and screen reading
 
 - **Windows:** nothing to set up.
@@ -128,6 +165,10 @@ npm test   # unit and integration tests, no Ollama needed
 | `src/main/tools.js` | Everything Klaus can do on the computer |
 | `src/main/input.js` | Keyboard and mouse control for Windows, macOS and Linux |
 | `src/main/vision.js` | Screen reading and finding things to click, with the vision model |
+| `src/main/trading.js` | Trading tools, limits and approvals |
+| `src/main/analysis.js` | Indicators, levels, sessions and position sizing |
+| `src/main/mt5_bridge.py` | Python bridge to MetaTrader 5 |
+| `src/main/scheduler.js` | Scheduled and repeating tasks |
 | `src/main/speech.js` | Offline speech recognition (Whisper) and wake word |
 | `src/main/memory.js` | Saved facts and chat history |
 | `src/renderer/` | The interface: orb, chat, settings, voice capture |

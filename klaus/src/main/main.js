@@ -20,6 +20,8 @@ const { createSpeech, matchWakeWord } = require("./speech");
 const { createInput } = require("./input");
 const { askVision } = require("./vision");
 const { createScheduler } = require("./scheduler");
+const { createMt5 } = require("./mt5");
+const { createTrading } = require("./trading");
 
 const RENDERER = path.join(__dirname, "..", "renderer", "index.html");
 const PRELOAD = path.join(__dirname, "preload.js");
@@ -41,6 +43,7 @@ let tools;
 let agent;
 let speech;
 let scheduler;
+let mt5;
 
 function windows() {
 	return [hudWindow, compactWindow].filter((w) => w && !w.isDestroyed());
@@ -113,7 +116,7 @@ function toggleCompact() {
 	});
 }
 
-function askConfirm({ title, detail, allowTask }) {
+function askConfirm({ title, detail, allowTask, kind }) {
 	const target = activeWindow();
 	if (!target) return Promise.resolve(false);
 	if (process.platform === "darwin") app.show();
@@ -123,7 +126,7 @@ function askConfirm({ title, detail, allowTask }) {
 	const id = ++confirmSeq;
 	return new Promise((resolve) => {
 		pendingConfirms.set(id, resolve);
-		target.webContents.send("confirm:request", { id, title, detail, allowTask: Boolean(allowTask) });
+		target.webContents.send("confirm:request", { id, title, detail, allowTask: Boolean(allowTask), kind: kind || "system" });
 	});
 }
 
@@ -184,6 +187,7 @@ function remind(message) {
 function setup() {
 	config = createConfig(dataDir());
 	memory = createMemory(dataDir());
+	mt5 = createMt5({ getConfig: () => config.get() });
 	tools = createTools({
 		getConfig: () => config.get(),
 		confirm: askConfirm,
@@ -195,6 +199,11 @@ function setup() {
 		releaseFocus,
 		screen: { capture: captureScreen, toScreenPoint },
 		vision: (prompt, imageBase64) => askVision({ config: config.get(), prompt, imageBase64 }),
+		trading: createTrading({
+			mt5,
+			getConfig: () => config.get(),
+			confirmTrade: async (req) => (await askConfirm(req)) === true,
+		}),
 		scheduler: {
 			add: (...a) => scheduler.add(...a),
 			remove: (...a) => scheduler.remove(...a),
@@ -349,4 +358,5 @@ app.on("will-quit", () => {
 	globalShortcut.unregisterAll();
 	tools?.dispose();
 	scheduler?.stop();
+	mt5?.stop();
 });

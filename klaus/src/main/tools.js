@@ -520,6 +520,7 @@ function createTools(deps = {}) {
 	const vision = deps.vision;
 	const releaseFocus = deps.releaseFocus || (async () => {});
 	const scheduler = deps.scheduler;
+	const trading = deps.trading;
 	const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
 	const timers = new Set();
 	let taskApproved = false;
@@ -889,14 +890,16 @@ function createTools(deps = {}) {
 		},
 	};
 
+	const allDefinitions = [...DEFINITIONS, ...(trading?.definitions || [])];
+
 	return {
-		definitions: DEFINITIONS.map((d) => ({ type: "function", function: d })),
-		names: DEFINITIONS.map((d) => d.name),
+		definitions: allDefinitions.map((d) => ({ type: "function", function: d })),
+		names: allDefinitions.map((d) => d.name),
 		beginTask() {
 			taskApproved = false;
 		},
 		async run(name, args) {
-			const handler = handlers[name];
+			const handler = handlers[name] || trading?.handlers[name];
 			if (!handler) return { ok: false, output: `Unknown tool: ${name}` };
 			try {
 				return { ok: true, output: String(await handler(args || {})) };
