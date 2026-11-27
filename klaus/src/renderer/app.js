@@ -352,8 +352,9 @@ api.onSpeechStatus((s) => {
 	}
 });
 
-api.onConfirm(({ id, title, detail }) => {
+api.onConfirm(({ id, title, detail, allowTask }) => {
 	const modal = $("confirm-modal");
+	$("confirm-task").hidden = !allowTask;
 	$("confirm-title").textContent = title;
 	$("confirm-detail").textContent = detail;
 	modal.hidden = false;
@@ -374,6 +375,7 @@ function answerConfirm(approved) {
 }
 $("confirm-approve").addEventListener("click", () => answerConfirm(true));
 $("confirm-deny").addEventListener("click", () => answerConfirm(false));
+$("confirm-task").addEventListener("click", () => answerConfirm("task"));
 document.addEventListener("keydown", (e) => {
 	if (!$("confirm-modal").hidden) {
 		if (e.key === "Escape") answerConfirm(false);

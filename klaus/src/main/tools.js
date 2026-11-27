@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFile, spawn } = require("node:child_process");
+const { parsePoint } = require("./vision");
 
 const UA =
 	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
@@ -363,6 +364,77 @@ const DEFINITIONS = [
 		},
 	},
 	{
+		name: "type_text",
+		description:
+			"Type text with the keyboard into whatever app window is in front, as if the user typed it: documents, chat boxes, search bars, forms. Open or focus_app the right app first. The user approves it.",
+		parameters: {
+			type: "object",
+			properties: {
+				text: { type: "string", description: "Exactly what to type. Use \\n for new lines." },
+				press_enter: { type: "boolean", description: "Press Enter afterwards, e.g. to send a message or run a search" },
+			},
+			required: ["text"],
+		},
+	},
+	{
+		name: "press_keys",
+		description:
+			"Press a key or keyboard shortcut in the app in front. Examples: 'enter', 'escape', 'tab', 'ctrl+s', 'ctrl+a', 'alt+tab', 'alt+f4', 'pagedown', 'volumeup', 'mute', 'playpause'. Use 'mod' for Ctrl on Windows and Linux or Cmd on Mac, e.g. 'mod+s'. One shortcut per call.",
+		parameters: {
+			type: "object",
+			properties: { keys: { type: "string" } },
+			required: ["keys"],
+		},
+	},
+	{
+		name: "read_screen",
+		description:
+			"Look at the user's screen and read it. Use it to see what app is open, read text, check a page, or answer a question about something on screen. Optionally ask a specific question.",
+		parameters: {
+			type: "object",
+			properties: { question: { type: "string", description: "What to find out from the screen, optional" } },
+		},
+	},
+	{
+		name: "read_selected_text",
+		description:
+			"Get the text the user has highlighted in any app. Use when they say 'this', 'the selected text', 'answer this question', 'reply to this', 'summarise this' or 'read this out'.",
+		parameters: { type: "object", properties: {} },
+	},
+	{
+		name: "click",
+		description:
+			"Click something on screen. Describe it in target (e.g. 'the blue Send button', 'the search box', 'the YouTube tab') and it is found by looking at the screen. Use read_screen first if unsure what is visible.",
+		parameters: {
+			type: "object",
+			properties: {
+				target: { type: "string", description: "What to click, described in words" },
+				x: { type: "number", description: "Exact screen x, only if known" },
+				y: { type: "number", description: "Exact screen y, only if known" },
+				button: { type: "string", enum: ["left", "right"] },
+				double: { type: "boolean", description: "Double-click" },
+			},
+		},
+	},
+	{
+		name: "focus_app",
+		description: "Bring an app that is already open to the front, by app name or window title, e.g. 'Chrome', 'WhatsApp', 'Word'.",
+		parameters: {
+			type: "object",
+			properties: { name: { type: "string" } },
+			required: ["name"],
+		},
+	},
+	{
+		name: "wait",
+		description: "Wait a few seconds, e.g. for an app or web page to finish loading before typing or reading the screen.",
+		parameters: {
+			type: "object",
+			properties: { seconds: { type: "number" } },
+			required: ["seconds"],
+		},
+	},
+	{
 		name: "remember",
 		description: "Save a lasting fact about the user or their preferences, so you know it in future conversations.",
 		parameters: {
@@ -391,11 +463,45 @@ function createTools(deps = {}) {
 	const clipboard = deps.clipboard;
 	const memory = deps.memory;
 	const notify = deps.notify || (() => {});
+	const input = deps.input;
+	const screen = deps.screen;
+	const vision = deps.vision;
+	const releaseFocus = deps.releaseFocus || (async () => {});
+	const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
 	const timers = new Set();
+	let taskApproved = false;
 
-	async function approve(title, detail) {
-		if (getConfig().autoApprove) return true;
-		return Boolean(await confirm({ title, detail }));
+	// kind "input" covers typing, key presses and clicks, which the user can let through without asking.
+	async function approve(title, detail, kind = "system") {
+		const cfg = getConfig();
+		if (cfg.autoApprove || taskApproved) return true;
+		if (kind === "input" && cfg.confirmInput === false) return true;
+		const answer = await confirm({ title, detail, allowTask: true });
+		if (answer === "task") taskApproved = true;
+		return Boolean(answer);
+	}
+
+	function needInput() {
+		if (!input) throw new Error("Keyboard and mouse control is not available");
+		return input;
+	}
+
+	async function lookAtScreen(prompt) {
+		if (!screen || !vision) throw new Error("Screen reading is not available");
+		await releaseFocus();
+		const shot = await screen.capture();
+		const answer = await vision(prompt, shot.base64);
+		return { shot, answer };
+	}
+
+	async function withClipboard(text, fn) {
+		const saved = clipboard.readText();
+		try {
+			if (text !== undefined) clipboard.writeText(text);
+			return await fn();
+		} finally {
+			setTimeout(() => clipboard.writeText(saved), 400);
+		}
 	}
 
 	async function getText(url) {
@@ -561,6 +667,101 @@ function createTools(deps = {}) {
 			return `Reminder set for ${at}: ${message}`;
 		},
 
+		async type_text({ text, press_enter }) {
+			const s = String(text ?? "");
+			if (!s) throw new Error("No text to type");
+			const ok = await approve(
+				"Type this text?",
+				`${truncate(s, 600)}${press_enter ? "\n\n...then press Enter" : ""}\n\nIt goes into the window that was active before Klaus.`,
+				"input",
+			);
+			if (!ok) return "The user declined the typing.";
+			const kb = needInput();
+			await releaseFocus();
+			if (s.length > 300 && clipboard) {
+				await withClipboard(s, async () => {
+					await kb.pressKeys("mod+v");
+					await sleep(150);
+				});
+			} else {
+				await kb.typeText(s);
+			}
+			if (press_enter) await kb.pressKeys("enter");
+			return `Typed ${s.length} characters${press_enter ? " and pressed Enter" : ""}.`;
+		},
+
+		async press_keys({ keys }) {
+			const ok = await approve("Press these keys?", String(keys), "input");
+			if (!ok) return "The user declined the key press.";
+			const kb = needInput();
+			await releaseFocus();
+			const pressed = await kb.pressKeys(keys);
+			return `Pressed ${pressed}.`;
+		},
+
+		async read_screen({ question }) {
+			const prompt = question
+				? `This is a screenshot of the user's computer screen. ${question}\nAnswer from what is visible. Quote any text exactly as it appears.`
+				: "This is a screenshot of the user's computer screen. Say which app and window are in front, then write out all the important readable text exactly as it appears, top to bottom.";
+			const { answer } = await lookAtScreen(prompt);
+			return truncate(answer || "I couldn't make out anything on the screen.", 6000);
+		},
+
+		async read_selected_text() {
+			if (!clipboard) throw new Error("Clipboard is not available");
+			const kb = needInput();
+			const saved = clipboard.readText();
+			clipboard.writeText("");
+			await releaseFocus();
+			await kb.pressKeys("mod+c");
+			let text = "";
+			for (let i = 0; i < 8 && !text; i++) {
+				await sleep(100);
+				text = clipboard.readText();
+			}
+			clipboard.writeText(saved);
+			if (!text.trim()) return "Nothing is selected. Ask the user to highlight the text first, or use read_screen.";
+			return truncate(text, 8000);
+		},
+
+		async click({ target, x, y, button, double }) {
+			const desc = target ? String(target) : `point (${x}, ${y})`;
+			const ok = await approve("Click on the screen?", `${double ? "Double-click" : button === "right" ? "Right-click" : "Click"}: ${desc}`, "input");
+			if (!ok) return "The user declined the click.";
+			const kb = needInput();
+			let point;
+			if (target) {
+				if (!screen || !vision) throw new Error("Screen reading is not available");
+				await releaseFocus();
+				const shot = await screen.capture();
+				const answer = await vision(
+					`This screenshot is ${shot.width}x${shot.height} pixels. Find this on screen: "${desc}". Reply with only JSON like {"x": 120, "y": 340} giving the centre of it in pixels from the top-left of this image. If it is not visible, reply {"x": null, "y": null}.`,
+					shot.base64,
+				);
+				const p = parsePoint(answer, shot.width, shot.height);
+				if (!p) return `I couldn't find "${desc}" on the screen. Use read_screen to check what is visible.`;
+				point = screen.toScreenPoint(p.x, p.y, shot);
+			} else {
+				if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y))) throw new Error("Give a target to find, or x and y");
+				await releaseFocus();
+				point = { x: Number(x), y: Number(y) };
+			}
+			await kb.click(point.x, point.y, { button: button === "right" ? "right" : "left", double: Boolean(double) });
+			return `${double ? "Double-clicked" : "Clicked"} ${desc} at (${Math.round(point.x)}, ${Math.round(point.y)}).`;
+		},
+
+		async focus_app({ name }) {
+			const title = await needInput().focusApp(name);
+			await sleep(300);
+			return `Switched to ${title || name}.`;
+		},
+
+		async wait({ seconds }) {
+			const s = Math.max(0.2, Math.min(15, Number(seconds) || 1));
+			await sleep(s * 1000);
+			return `Waited ${s} seconds.`;
+		},
+
 		async remember({ fact }) {
 			if (!memory) throw new Error("Memory is not available");
 			return memory.remember(fact);
@@ -575,6 +776,9 @@ function createTools(deps = {}) {
 	return {
 		definitions: DEFINITIONS.map((d) => ({ type: "function", function: d })),
 		names: DEFINITIONS.map((d) => d.name),
+		beginTask() {
+			taskApproved = false;
+		},
 		async run(name, args) {
 			const handler = handlers[name];
 			if (!handler) return { ok: false, output: `Unknown tool: ${name}` };

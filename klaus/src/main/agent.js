@@ -1,6 +1,6 @@
 const os = require("node:os");
 
-const MAX_STEPS = 10;
+const MAX_STEPS = 16;
 
 function platformName(p = process.platform) {
 	return p === "win32" ? "Windows" : p === "darwin" ? "macOS" : "Linux";
@@ -21,6 +21,14 @@ How to work:
 - Shell commands run in ${platform === "win32" ? "PowerShell" : "bash"}. Prefer simple, safe commands. Never delete files or change system settings unless the user clearly asked.
 - If a tool fails, try another way or explain plainly what went wrong.
 - When the user tells you something lasting about themselves, save it with remember.
+
+Controlling the computer like a person:
+- To write into another app: open it (or focus_app if it is already open), wait a moment if it is loading, then type_text. Example: open "notepad", wait 2, type_text.
+- To send a chat message or run a search, type_text with press_enter.
+- "This", "the selected text", "answer this", "reply to this": use read_selected_text first.
+- To see what is on screen, read a page, or answer a question about it: read_screen. Check the screen before clicking when unsure.
+- Shortcuts use press_keys, with "mod" for the main modifier (${platform === "darwin" ? "Cmd on this Mac" : "Ctrl on this computer"}).
+- Never type passwords, card numbers or one-time codes, and never send messages, emails or payments the user did not clearly ask for.
 
 Replies are usually spoken aloud: keep them short and natural, one to three sentences, unless the user asks for detail, code or a list. No markdown tables.
 
@@ -184,6 +192,7 @@ function createAgent({ getConfig, tools, memory, fetchImpl = globalThis.fetch, p
 				onEvent(e);
 			} catch {}
 		};
+		tools.beginTask?.();
 		const messages = [
 			{ role: "system", content: buildSystemPrompt(config, memory ? memory.facts() : [], platform) },
 			...(memory ? memory.history() : []),

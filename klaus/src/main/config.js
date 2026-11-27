@@ -14,6 +14,8 @@ const DEFAULTS = {
 	voiceName: "",
 	speechRate: 1,
 	autoApprove: false,
+	confirmInput: true,
+	visionModel: "qwen2.5vl:3b",
 };
 
 function readJson(file, fallback) {

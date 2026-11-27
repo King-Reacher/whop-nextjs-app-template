@@ -1,11 +1,24 @@
 const path = require("node:path");
 const os = require("node:os");
-const { app, BrowserWindow, ipcMain, globalShortcut, shell, clipboard, Notification, session } = require("electron");
+const {
+	app,
+	BrowserWindow,
+	ipcMain,
+	globalShortcut,
+	shell,
+	clipboard,
+	Notification,
+	session,
+	screen,
+	desktopCapturer,
+} = require("electron");
 const { createConfig } = require("./config");
 const { createMemory } = require("./memory");
 const { createTools } = require("./tools");
 const { createAgent, listModels } = require("./agent");
 const { createSpeech, matchWakeWord } = require("./speech");
+const { createInput } = require("./input");
+const { askVision } = require("./vision");
 
 const RENDERER = path.join(__dirname, "..", "renderer", "index.html");
 const PRELOAD = path.join(__dirname, "preload.js");
@@ -14,6 +27,7 @@ let hudWindow = null;
 let compactWindow = null;
 let currentAbort = null;
 let confirmSeq = 0;
+let releasedDuringTask = false;
 const pendingConfirms = new Map();
 
 app.setName("Klaus");
@@ -97,17 +111,67 @@ function toggleCompact() {
 	});
 }
 
-function askConfirm({ title, detail }) {
+function askConfirm({ title, detail, allowTask }) {
 	const target = activeWindow();
 	if (!target) return Promise.resolve(false);
+	if (process.platform === "darwin") app.show();
 	if (target.isMinimized()) target.restore();
 	target.show();
 	target.focus();
 	const id = ++confirmSeq;
 	return new Promise((resolve) => {
 		pendingConfirms.set(id, resolve);
-		target.webContents.send("confirm:request", { id, title, detail });
+		target.webContents.send("confirm:request", { id, title, detail, allowTask: Boolean(allowTask) });
 	});
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Klaus's own window must get out of the way so keystrokes, clicks and screenshots reach the app behind it.
+async function releaseFocus() {
+	let changed = false;
+	for (const w of windows()) {
+		if (!w.isVisible() || w.isMinimized()) continue;
+		if (w === compactWindow) w.hide();
+		else w.minimize();
+		changed = true;
+	}
+	if (process.platform === "darwin") app.hide();
+	if (changed) {
+		releasedDuringTask = true;
+		await sleep(500);
+	}
+}
+
+async function captureScreen() {
+	const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+	const sf = display.scaleFactor || 1;
+	const sources = await desktopCapturer.getSources({
+		types: ["screen"],
+		thumbnailSize: { width: Math.round(display.size.width * sf), height: Math.round(display.size.height * sf) },
+	});
+	const source = sources.find((s) => s.display_id === String(display.id)) || sources[0];
+	let image = source?.thumbnail;
+	if (!image || image.isEmpty()) {
+		throw new Error(
+			process.platform === "darwin"
+				? "I can't see the screen. Allow Screen Recording for Klaus in System Settings, Privacy and Security, then restart Klaus."
+				: "Screen capture failed.",
+		);
+	}
+	if (image.getSize().width > 1280) image = image.resize({ width: 1280, quality: "good" });
+	const size = image.getSize();
+	return { base64: image.toPNG().toString("base64"), width: size.width, height: size.height, display };
+}
+
+// Screenshot pixels to the coordinates each OS expects: physical pixels on Windows and Linux, points on macOS.
+function toScreenPoint(x, y, shot) {
+	const b = shot.display.bounds;
+	const dip = { x: b.x + (x * b.width) / shot.width, y: b.y + (y * b.height) / shot.height };
+	if (process.platform === "win32") return screen.dipToScreenPoint(dip);
+	if (process.platform === "darwin") return dip;
+	const sf = shot.display.scaleFactor || 1;
+	return { x: dip.x * sf, y: dip.y * sf };
 }
 
 function remind(message) {
@@ -125,6 +189,10 @@ function setup() {
 		clipboard,
 		memory,
 		notify: remind,
+		input: createInput(),
+		releaseFocus,
+		screen: { capture: captureScreen, toScreenPoint },
+		vision: (prompt, imageBase64) => askVision({ config: config.get(), prompt, imageBase64 }),
 	});
 	agent = createAgent({ getConfig: () => config.get(), tools, memory });
 	speech = createSpeech({
@@ -144,11 +212,17 @@ function setup() {
 		if (agent.isBusy()) return "I'm still working on the last request.";
 		broadcast("agent:event", { type: "user", text: prompt });
 		currentAbort = new AbortController();
+		releasedDuringTask = false;
 		try {
-			return await agent.ask(prompt, {
+			const answer = await agent.ask(prompt, {
 				signal: currentAbort.signal,
 				onEvent: (ev) => broadcast("agent:event", ev),
 			});
+			const anyVisible = windows().some((w) => w.isVisible() && !w.isMinimized());
+			if (releasedDuringTask && !anyVisible && Notification.isSupported()) {
+				new Notification({ title: "Klaus", body: answer.slice(0, 240) }).show();
+			}
+			return answer;
 		} finally {
 			currentAbort = null;
 		}
@@ -164,7 +238,7 @@ function setup() {
 		const resolve = pendingConfirms.get(id);
 		if (resolve) {
 			pendingConfirms.delete(id);
-			resolve(Boolean(approved));
+			resolve(approved === "task" ? "task" : Boolean(approved));
 			broadcast("confirm:closed", { id });
 		}
 	});

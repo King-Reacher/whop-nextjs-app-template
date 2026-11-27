@@ -103,6 +103,7 @@
 			<pre id="confirm-detail"></pre>
 			<div class="modal-actions">
 				<button class="btn ghost" id="confirm-deny">Deny <kbd>Esc</kbd></button>
+				<button class="btn ghost" id="confirm-task" title="Approve this and every other step of the current request">Allow for this task</button>
 				<button class="btn primary" id="confirm-approve">Approve <kbd>Enter</kbd></button>
 			</div>
 		</div>
@@ -128,11 +129,13 @@
 					</select>
 				</label>
 				<label>Wake words<input name="wakeWord"><small>Separate several with commas</small></label>
+				<label>Vision model<input name="visionModel"><small>Lets Klaus read your screen. Install: ollama pull qwen2.5vl:3b</small></label>
 				<label>Voice<select name="voiceName" id="voice-select"></select></label>
 				<label>Speaking speed<input type="range" name="speechRate" min="0.7" max="1.4" step="0.05"></label>
 				<div class="checks wide">
 					<label class="check"><input type="checkbox" name="speakReplies"> Speak replies out loud</label>
 					<label class="check"><input type="checkbox" name="alwaysListening"> Always listen for the wake word</label>
+					<label class="check"><input type="checkbox" name="confirmInput"> Ask before typing, pressing keys or clicking</label>
 					<label class="check danger"><input type="checkbox" name="autoApprove"> Run commands and file changes without asking (risky)</label>
 				</div>
 			</div>

@@ -207,7 +207,7 @@ export function createSpeaker() {
 			.replace(/^\s*[-•]\s+/gm, "")
 			.replace(/\s+/g, " ")
 			.trim()
-			.slice(0, 900);
+			.slice(0, 2000);
 	}
 
 	return {
