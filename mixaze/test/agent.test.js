@@ -44,7 +44,7 @@ function fakeOllama(script) {
 const text = (content, done = false) => ({ message: { role: "assistant", content }, done });
 
 function setup(url, extra = {}) {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-test-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mixaze-test-"));
 	const memory = createMemory(dir);
 	const config = { ollamaUrl: url, model: "test-model", userName: "Divine", profile: "Engineer", autoApprove: false, ...extra };
 	const tools = createTools({ getConfig: () => config, memory, confirm: async () => true });
@@ -119,7 +119,7 @@ test("asks for approval before running a command and respects a denial", async (
 		},
 		{ chunks: [text("Understood, I won't."), text("", true)] },
 	]);
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-test-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mixaze-test-"));
 	const config = { ollamaUrl: ollama.url, model: "m", userName: "D", autoApprove: false };
 	let asked = null;
 	const tools = createTools({

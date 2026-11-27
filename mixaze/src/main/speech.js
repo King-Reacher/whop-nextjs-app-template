@@ -65,18 +65,50 @@ function cleanTranscript(text) {
 	return t;
 }
 
-function matchWakeWord(text, wakeWord = "jarvis") {
-	const words = String(wakeWord || "jarvis").toLowerCase().trim();
-	const variants = new Set([words]);
-	if (words === "jarvis") for (const v of ["jervis", "jarvi", "travis", "javis", "jarves"]) variants.add(v);
-	const lower = text.toLowerCase();
-	for (const v of variants) {
-		const re = new RegExp(`(^|[^a-z])(hey |ok |okay )?${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z]|$)`, "i");
-		const m = lower.match(re);
-		if (m) {
-			const end = m.index + m[0].length;
-			const command = text.slice(end).replace(/^[\s,.!?:;-]+/, "").trim();
-			return { woke: true, command };
+function levenshtein(a, b) {
+	let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+	for (let i = 1; i <= a.length; i++) {
+		const cur = [i];
+		for (let j = 1; j <= b.length; j++) {
+			cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+		}
+		prev = cur;
+	}
+	return prev[b.length];
+}
+
+const letters = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
+
+// Whisper spells made-up names differently each time ("Mix Haze", "Mixase"), so match by edit distance
+// over one to three spoken words. Real words that sound close are only accepted as the first word.
+const OPENING_ALIASES = {
+	mixaze: ["mixes", "mixers", "mixys", "mixies", "maxis", "mixas"],
+	jarvis: ["travis", "jervis", "service"],
+};
+
+function matchWakeWord(text, wakeWord = "mixaze") {
+	const target = letters(String(wakeWord || "mixaze"));
+	if (!target) return { woke: false, command: "" };
+	const tolerance = target.length >= 6 ? 2 : target.length >= 4 ? 1 : 0;
+	const tokens = [...String(text).matchAll(/[A-Za-z']+/g)].map((m) => ({
+		word: letters(m[0]),
+		end: m.index + m[0].length,
+	}));
+	const commandAfter = (end) => String(text).slice(end).replace(/^[\s,.!?:;-]+/, "").trim();
+	const aliases = OPENING_ALIASES[target] || [];
+
+	for (let i = 0; i < tokens.length; i++) {
+		const first = ["hey", "ok", "okay", "yo"].includes(tokens[0]?.word) ? 1 : 0;
+		if (i === first && aliases.includes(tokens[i].word)) return { woke: true, command: commandAfter(tokens[i].end) };
+		let joined = "";
+		for (let n = 0; n < 3 && i + n < tokens.length; n++) {
+			joined += tokens[i + n].word;
+			if (joined.length - target.length > tolerance) break;
+			if (Math.abs(joined.length - target.length) > tolerance) continue;
+			if (n > 0 && tokens[i].word.length < 2) continue;
+			if (levenshtein(joined, target) <= tolerance) {
+				return { woke: true, command: commandAfter(tokens[i + n].end) };
+			}
 		}
 	}
 	return { woke: false, command: "" };

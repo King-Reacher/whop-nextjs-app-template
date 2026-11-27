@@ -1,10 +1,10 @@
-# Jarvis
+# Mixaze
 
 A personal AI assistant for your laptop. It runs on a free AI model on your own machine, listens and talks back, and does things on your computer when you ask.
 
 Works on Windows, macOS and Linux.
 
-![Jarvis](docs/hud.png)
+![Mixaze](docs/hud.png)
 
 ## What it can do
 
@@ -21,7 +21,7 @@ Works on Windows, macOS and Linux.
 | Set reminders | "Remind me in 20 minutes to check the gold chart" |
 | Remember you | "Remember that I trade gold in the London session" |
 
-Jarvis always asks before it runs a command or changes a file. You approve or deny it on screen.
+Mixaze always asks before it runs a command or changes a file. You approve or deny it on screen.
 
 ![Approval prompt](docs/approval.png)
 
@@ -38,17 +38,17 @@ Then download the AI model (about 5 GB, one time):
 ollama pull qwen3:8b
 ```
 
-Low on memory (8 GB of RAM or less)? Use the smaller model instead: `ollama pull qwen3:4b`, then choose it in Jarvis's settings.
+Low on memory (8 GB of RAM or less)? Use the smaller model instead: `ollama pull qwen3:4b`, then choose it in Mixaze's settings.
 
-Then start Jarvis:
+Then start Mixaze:
 
 ```bash
-cd jarvis
+cd mixaze
 npm install
 npm start
 ```
 
-The first time you talk to it, Jarvis downloads its speech recognition model (about 80 MB). After that, everything works offline except web search.
+The first time you talk to it, Mixaze downloads its speech recognition model (about 80 MB). After that, everything works offline except web search.
 
 ## How to talk to it
 
@@ -56,7 +56,7 @@ The first time you talk to it, Jarvis downloads its speech recognition model (ab
 | --- | --- |
 | Type | Use the box at the bottom and press Enter |
 | Talk once | Click the mic, or press **Ctrl+Shift+Space** (Cmd+Shift+Space on Mac) |
-| Hands-free | Turn on **Wake word**, then say "Jarvis, open Chrome" |
+| Hands-free | Turn on **Wake word**, then say "Mixaze, open Chrome" |
 | Compact chat window | Press **Ctrl+Shift+J** from anywhere |
 | Stop it | Click the red stop button, or press Esc |
 
@@ -64,7 +64,7 @@ The first time you talk to it, Jarvis downloads its speech recognition model (ab
 
 Click the gear icon to change:
 
-- your name and a short description of you (Jarvis reads this before every reply)
+- your name and a short description of you (Mixaze reads this before every reply)
 - the AI model
 - speech recognition quality (tiny is fastest, small is most accurate)
 - the wake word
@@ -73,9 +73,9 @@ Click the gear icon to change:
 
 Settings, memories and chat history are saved here:
 
-- Windows: `%APPDATA%\Jarvis`
-- macOS: `~/Library/Application Support/Jarvis`
-- Linux: `~/.config/Jarvis`
+- Windows: `%APPDATA%\Mixaze`
+- macOS: `~/Library/Application Support/Mixaze`
+- Linux: `~/.config/Mixaze`
 
 ## Make an installer
 
@@ -85,14 +85,14 @@ npm run dist:mac     # macOS .dmg (run this on a Mac)
 npm run dist:linux   # Linux AppImage
 ```
 
-The installer appears in `jarvis/dist/`.
+The installer appears in `mixaze/dist/`.
 
 ## Good to know
 
-- **Models:** Jarvis needs a model that can use tools. `qwen3:8b` works best. `llama3.1:8b` and `qwen3:4b` also work. Small models sometimes pick the wrong tool or give up on long tasks. Give them one clear step at a time.
+- **Models:** Mixaze needs a model that can use tools. `qwen3:8b` works best. `llama3.1:8b` and `qwen3:4b` also work. Small models sometimes pick the wrong tool or give up on long tasks. Give them one clear step at a time.
 - **Speed:** replies take a few seconds on a laptop without a strong graphics card.
-- **Voice:** replies use your system's built-in voices. On Linux, install `speech-dispatcher` and `espeak-ng` if Jarvis stays silent.
-- **Microphone:** if the mic does nothing, allow microphone access for Jarvis (or Electron) in your system privacy settings.
+- **Voice:** replies use your system's built-in voices. On Linux, install `speech-dispatcher` and `espeak-ng` if Mixaze stays silent.
+- **Microphone:** if the mic does nothing, allow microphone access for Mixaze (or Electron) in your system privacy settings.
 
 ## Development
 
@@ -104,7 +104,7 @@ npm test   # unit and integration tests, no Ollama needed
 | --- | --- |
 | `src/main/main.js` | Windows, hotkeys, approvals, wiring |
 | `src/main/agent.js` | Talks to Ollama, runs tools in a loop |
-| `src/main/tools.js` | Everything Jarvis can do on the computer |
+| `src/main/tools.js` | Everything Mixaze can do on the computer |
 | `src/main/speech.js` | Offline speech recognition (Whisper) and wake word |
 | `src/main/memory.js` | Saved facts and chat history |
 | `src/renderer/` | The interface: orb, chat, settings, voice capture |

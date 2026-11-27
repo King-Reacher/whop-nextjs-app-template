@@ -1,7 +1,7 @@
 import { createOrb } from "./orb.js";
 import { createListener, createSpeaker } from "./voice.js";
 
-const api = window.jarvis;
+const api = window.mixaze;
 const $ = (id) => document.getElementById(id);
 const mode = new URLSearchParams(location.search).get("mode") === "compact" ? "compact" : "hud";
 $("app").className = `mode-${mode}`;
@@ -84,7 +84,7 @@ function scrollDown() {
 function addMessage(role, text, extraClass = "") {
 	const wrap = document.createElement("div");
 	wrap.className = `msg ${role === "user" ? "user" : "bot"} ${extraClass}`;
-	wrap.innerHTML = `<div class="who">${role === "user" ? escapeHtml(config.userName || "You") : "Jarvis"}</div><div class="tools"></div><div class="body"></div>`;
+	wrap.innerHTML = `<div class="who">${role === "user" ? escapeHtml(config.userName || "You") : "Mixaze"}</div><div class="tools"></div><div class="body"></div>`;
 	const body = wrap.querySelector(".body");
 	if (text) body.innerHTML = renderMarkdown(text);
 	els.messages.appendChild(wrap);
@@ -308,7 +308,7 @@ async function pushToTalk() {
 			}, 500);
 		}
 	} catch (err) {
-		toast("I can't use the microphone. Allow microphone access for Jarvis in your system settings.");
+		toast("I can't use the microphone. Allow microphone access for Mixaze in your system settings.");
 		setState("error", "Microphone unavailable");
 		console.error(err);
 	}
@@ -328,7 +328,7 @@ async function applyWake(on) {
 			setState("idle");
 		}
 	} catch {
-		toast("I can't use the microphone. Allow microphone access for Jarvis in your system settings.");
+		toast("I can't use the microphone. Allow microphone access for Mixaze in your system settings.");
 		on = false;
 	}
 	els.wake.checked = on;
@@ -492,7 +492,7 @@ $("settings-form").addEventListener("submit", async (e) => {
 		if (!el.name) continue;
 		patch[el.name] = el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value.trim();
 	}
-	if (!patch.wakeWord) patch.wakeWord = "jarvis";
+	if (!patch.wakeWord) patch.wakeWord = "mixaze";
 	const wasListening = config.alwaysListening;
 	config = await api.setConfig(patch);
 	$("settings-modal").hidden = true;

@@ -16,7 +16,7 @@ let currentAbort = null;
 let confirmSeq = 0;
 const pendingConfirms = new Map();
 
-app.setName("Jarvis");
+app.setName("Mixaze");
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const dataDir = () => app.getPath("userData");
@@ -50,7 +50,7 @@ function createWindow(mode) {
 		alwaysOnTop: compact,
 		show: false,
 		backgroundColor: "#03070d",
-		title: "Jarvis",
+		title: "Mixaze",
 		webPreferences: {
 			preload: PRELOAD,
 			contextIsolation: true,
@@ -111,7 +111,7 @@ function askConfirm({ title, detail }) {
 }
 
 function remind(message) {
-	if (Notification.isSupported()) new Notification({ title: "Jarvis reminder", body: message }).show();
+	if (Notification.isSupported()) new Notification({ title: "Mixaze reminder", body: message }).show();
 	broadcast("reminder", { message });
 }
 

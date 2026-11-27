@@ -7,7 +7,7 @@ const { createTools, calculate, expandPath, htmlToText, parseDuckDuckGo, looksLi
 const { createMemory } = require("../src/main/memory");
 
 function tmp() {
-	return fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-tools-"));
+	return fs.mkdtempSync(path.join(os.tmpdir(), "mixaze-tools-"));
 }
 
 test("calculate handles operators, powers and maths functions", () => {

@@ -6,7 +6,7 @@ function on(channel, fn) {
 	return () => ipcRenderer.removeListener(channel, handler);
 }
 
-contextBridge.exposeInMainWorld("jarvis", {
+contextBridge.exposeInMainWorld("mixaze", {
 	ask: (text) => ipcRenderer.invoke("agent:ask", text),
 	stop: () => ipcRenderer.invoke("agent:stop"),
 	transcribe: (samples, opts) => ipcRenderer.invoke("speech:transcribe", samples.slice().buffer, opts),
