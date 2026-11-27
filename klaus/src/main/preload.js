@@ -30,4 +30,7 @@ contextBridge.exposeInMainWorld("klaus", {
 	onConfigChanged: (fn) => on("config:changed", fn),
 	onMemoryChanged: (fn) => on("memory:changed", fn),
 	onHistoryCleared: (fn) => on("history:cleared", fn),
+	upgradeBrain: () => ipcRenderer.invoke("brain:upgrade"),
+	brainStatus: () => ipcRenderer.invoke("brain:status"),
+	onBrainProgress: (fn) => on("brain:progress", fn),
 });

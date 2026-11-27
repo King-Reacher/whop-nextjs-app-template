@@ -946,7 +946,11 @@ function createTools(deps = {}) {
 				return r.code === 0 ? `Installed ${pick.name}.\n${tail}` : `Installing ${pick.name} failed (code ${r.code}).\n${tail}`;
 			}
 			const q = `'${n.replace(/'/g, "'\\''")}'`;
-			const cmd = platform === "darwin" ? `brew install --cask ${q} || brew install ${q}` : `pkexec apt-get install -y ${q} || snap install ${q}`;
+			const official = {
+				ollama: "pkexec sh -c 'curl -fsSL https://ollama.com/install.sh | sh'",
+			};
+			let cmd = platform === "darwin" ? `brew install --cask ${q} || brew install ${q}` : `pkexec apt-get install -y ${q} || snap install ${q}`;
+			if (platform !== "darwin" && official[n.toLowerCase()]) cmd = official[n.toLowerCase()];
 			const ok = await approve("Install this app?", `${n}\n\n${cmd}`);
 			if (!ok) return `The user declined installing ${n}.`;
 			const r = await runProcess(cmd, { platform, timeoutMs: 20 * 60000 });

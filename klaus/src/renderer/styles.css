@@ -346,6 +346,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 .settings-grid input:focus, .settings-grid select:focus, .settings-grid textarea:focus { border-color: var(--cyan); }
 .settings-grid small { font-size: 11px; letter-spacing: normal; text-transform: none; color: var(--text-3); }
 .settings-grid input[type="range"] { accent-color: var(--cyan); height: 36px; }
+.brain-setup { display: flex; align-items: center; gap: 12px; }
+.brain-setup small { flex: 1; }
+.msg .body .btn { display: flex; margin-top: 10px; }
 .api-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(56, 217, 255, 0.03); }
 .api-fields .wide { grid-column: 1 / -1; }
 .settings-grid input[type="password"] { height: 36px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line-strong); background: #050b14; font-size: 13px; outline: none; }

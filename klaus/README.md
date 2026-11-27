@@ -80,7 +80,25 @@ Klaus works like a careful engineer: it reads the project (`project_tree`, `sear
 
 **Improving its own code:** when you run Klaus from source (`npm start`), it can change its own code. It must back itself up first (enforced in code), you approve every edit, it runs its own test suite, and it only restarts if the tests pass. If anything breaks, `rollback_self` restores the backup. An installed copy of Klaus is sealed and can only learn skills.
 
-**Its brain:** by default Klaus thinks with an open AI model that runs entirely on your laptop through Ollama: free, offline and private, with no company involved. If you ever want more power for big coding jobs, Settings, Brain, "Borrow an online AI" connects to Gemini, Groq or OpenRouter (all have free tiers), or a paid one. Your key is stored encrypted, and with an online brain your messages go to that company. This is optional and off by default.
+**Its own brain:** Klaus picks and downloads its own brain. On first start it offers **Set up Klaus's brain** (also in Settings): it checks your RAM and graphics card, installs Ollama if needed, and downloads the strongest free open-source model your laptop can run well, after asking you. Ask "upgrade your brain" any time.
+
+| Your laptop | Brain it picks |
+| --- | --- |
+| 8 GB RAM | qwen3:4b |
+| 16 GB RAM | qwen3:8b |
+| 32 GB RAM, no graphics card | gpt-oss:20b (OpenAI's open model; fast on a normal processor) |
+| 8 GB graphics card | qwen3:8b |
+| 12 GB graphics card | gpt-oss:20b |
+| 24 GB graphics card | qwen3:32b |
+| Mac with 32 GB or more | qwen3-coder:30b (Codex-style coding agent) |
+| 64 GB RAM | qwen3-coder:30b |
+| 128 GB Mac or big workstation | gpt-oss:120b |
+
+It can also download any other open model from the Ollama library or Hugging Face ("get hf.co/<user>/<model>"). The best open models are strong, but still behind the top closed models like Opus. The bigger your laptop, the closer Klaus gets.
+
+**Open-source code on GitHub:** Klaus can search GitHub ("find a good open-source MT5 trading bot"), read a repo's README and any file without downloading it, and clone a repo to run or build on (it asks first). It checks the licence before copying code into your work.
+
+**Optional online brain:** by default Klaus thinks with an open AI model that runs entirely on your laptop through Ollama: free, offline and private, with no company involved. If you ever want more power for big coding jobs, Settings, Brain, "Borrow an online AI" connects to Gemini, Groq or OpenRouter (all have free tiers), or a paid one. Your key is stored encrypted, and with an online brain your messages go to that company. This is optional and off by default.
 
 ## Trading with MetaTrader 5
 
@@ -207,6 +225,8 @@ npm test   # unit and integration tests, no Ollama needed
 | `src/main/coding.js` | Code reading, searching, editing and background processes |
 | `src/main/self.js` | Skills and safe self-improvement |
 | `src/main/providers.js` | Talking to the brain: Ollama or an OpenAI-compatible API |
+| `src/main/brain.js` | Hardware check, model choice, downloads and Ollama setup |
+| `src/main/github.js` | Searching, reading and cloning GitHub repos |
 | `src/main/speech.js` | Offline speech recognition (Whisper) and wake word |
 | `src/main/memory.js` | Saved facts and chat history |
 | `src/renderer/` | The interface: orb, chat, settings, voice capture |

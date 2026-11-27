@@ -136,6 +136,10 @@
 					<label class="wide">API address<input name="apiBaseUrl" placeholder="https://.../v1"></label>
 					<label class="wide">API key<input name="apiKey" id="api-key" type="password" autocomplete="off" placeholder="Paste your key"><small id="api-key-hint">Stored encrypted on this laptop. With an online service, your messages and tool results go to that company.</small></label>
 				</div>
+				<div class="wide brain-setup ollama-only">
+					<button type="button" class="btn ghost" id="brain-upgrade">Get the best brain for this laptop</button>
+					<small id="brain-info">Klaus checks your memory and graphics card, then downloads the strongest free open model that runs well here.</small>
+				</div>
 				<label class="ollama-only">AI model
 					<select name="model" id="model-select"></select>
 					<small id="model-hint">Models installed in Ollama</small>

@@ -452,7 +452,48 @@ function greetingTime() {
 	return h < 12 ? "morning" : h < 17 ? "afternoon" : "evening";
 }
 
+let brainBusy = false;
+let setupOffered = false;
+
+async function upgradeBrain() {
+	if (brainBusy) return;
+	brainBusy = true;
+	$("settings-modal").hidden = true;
+	const msg = addMessage("bot", "Setting up my brain. I'll check this laptop, then ask before downloading anything.");
+	try {
+		const out = await api.upgradeBrain();
+		msg.body.innerHTML = renderMarkdown(out);
+	} catch (err) {
+		msg.body.innerHTML = renderMarkdown(`The setup stopped: ${err.message}`);
+		msg.wrap.classList.add("error");
+	} finally {
+		brainBusy = false;
+		refreshBrain();
+	}
+}
+
+function offerSetup(reason) {
+	if (setupOffered || mode !== "hud") return;
+	setupOffered = true;
+	const msg = addMessage("bot", `${reason} I can set up my own brain: I'll find the strongest free open-source model this laptop can run and download it, with your approval.`);
+	const btn = document.createElement("button");
+	btn.className = "btn primary";
+	btn.textContent = "Set up Klaus's brain";
+	btn.addEventListener("click", () => {
+		btn.disabled = true;
+		upgradeBrain();
+	});
+	msg.body.appendChild(btn);
+}
+
+api.onBrainProgress((p) => {
+	if (p.pct !== undefined && p.status !== "done") setChip("chip-brain", "warn", `${p.model} ${p.pct}%`);
+	else if (p.status === "done") setChip("chip-brain", "ok", p.model);
+	else if (p.status) setChip("chip-brain", "warn", `${p.status}`.slice(0, 24));
+});
+
 async function refreshBrain() {
+	if (brainBusy) return { ok: false, models: [] };
 	if (config.provider === "openai") {
 		const ready = config.apiModel && config.apiBaseUrl && config.hasApiKey;
 		setChip("chip-brain", ready ? "ok" : "warn", ready ? config.apiModel : "API not set up");
@@ -461,10 +502,12 @@ async function refreshBrain() {
 	const r = await api.listModels();
 	if (!r.ok) {
 		setChip("chip-brain", "bad", "Ollama offline");
+		offerSetup("My brain isn't running yet.");
 		return r;
 	}
 	const has = r.models.some((m) => m === config.model || m.split(":")[0] === config.model);
 	setChip("chip-brain", has ? "ok" : "warn", has ? config.model : `${config.model} not installed`);
+	if (!has) offerSetup(`My brain model (${config.model}) isn't downloaded yet.`);
 	return r;
 }
 
@@ -510,6 +553,7 @@ function showBrainFields() {
 	for (const el of document.querySelectorAll(".ollama-only")) el.hidden = online;
 }
 $("provider-select").addEventListener("change", showBrainFields);
+$("brain-upgrade").addEventListener("click", upgradeBrain);
 $("api-preset").addEventListener("change", (e) => {
 	const p = PRESETS[e.target.value];
 	if (!p) return;

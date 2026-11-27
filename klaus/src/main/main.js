@@ -26,6 +26,8 @@ const { createTrading } = require("./trading");
 const { createCodingTools } = require("./coding");
 const { createSkills, createSkillTools, createSelf } = require("./self");
 const { runProcess } = require("./tools");
+const { createBrainManager, createBrainTools } = require("./brain");
+const { createGithubTools } = require("./github");
 
 const RENDERER = path.join(__dirname, "..", "renderer", "index.html");
 const PRELOAD = path.join(__dirname, "preload.js");
@@ -237,7 +239,25 @@ function setup() {
 		getConfig: runtimeConfig,
 		guardWrite: (f) => self.guardWrite(f),
 		onBeginTask: () => self.beginTask(),
-		extensions: [coding, createSkillTools(skills), self],
+		extensions: [
+			coding,
+			createSkillTools(skills),
+			self,
+			createBrainTools({
+				manager: createBrainManager({ getConfig: runtimeConfig, run: runProcess, onProgress: (p) => broadcast("brain:progress", p) }),
+				getConfig: runtimeConfig,
+				setConfig: (patch) => {
+					config.set(patch);
+					broadcast("config:changed", publicConfig());
+				},
+				approve: (title, detail) => tools.approve(title, detail),
+				installApp: async (name) => {
+					const r = await tools.run("install_app", { name });
+					return { installed: r.ok && /^Installed/.test(r.output), output: r.output };
+				},
+			}),
+			createGithubTools({ approve: (title, detail) => tools.approve(title, detail), run: runProcess, getConfig: runtimeConfig }),
+		],
 		confirm: askConfirm,
 		opener: { openExternal: (u) => shell.openExternal(u), openPath: (p) => shell.openPath(p) },
 		clipboard,
@@ -353,6 +373,13 @@ function setup() {
 		return next;
 	});
 	ipcMain.handle("skills:list", () => skills.list());
+	// Works without a brain: the setup has to run before any model exists.
+	ipcMain.handle("brain:upgrade", async () => {
+		tools.beginTask();
+		const r = await tools.run("upgrade_brain", {});
+		return r.output;
+	});
+	ipcMain.handle("brain:status", async () => (await tools.run("brain_status", {})).output);
 	ipcMain.handle("models:list", async () => {
 		try {
 			return { ok: true, models: await listModels(config.get().ollamaUrl) };
