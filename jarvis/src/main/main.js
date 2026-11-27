@@ -1,0 +1,257 @@
+const path = require("node:path");
+const os = require("node:os");
+const { app, BrowserWindow, ipcMain, globalShortcut, shell, clipboard, Notification, session } = require("electron");
+const { createConfig } = require("./config");
+const { createMemory } = require("./memory");
+const { createTools } = require("./tools");
+const { createAgent, listModels } = require("./agent");
+const { createSpeech, matchWakeWord } = require("./speech");
+
+const RENDERER = path.join(__dirname, "..", "renderer", "index.html");
+const PRELOAD = path.join(__dirname, "preload.js");
+
+let hudWindow = null;
+let compactWindow = null;
+let currentAbort = null;
+let confirmSeq = 0;
+const pendingConfirms = new Map();
+
+app.setName("Jarvis");
+if (!app.requestSingleInstanceLock()) app.quit();
+
+const dataDir = () => app.getPath("userData");
+let config;
+let memory;
+let tools;
+let agent;
+let speech;
+
+function windows() {
+	return [hudWindow, compactWindow].filter((w) => w && !w.isDestroyed());
+}
+
+function broadcast(channel, payload) {
+	for (const w of windows()) w.webContents.send(channel, payload);
+}
+
+function activeWindow() {
+	if (compactWindow && !compactWindow.isDestroyed() && compactWindow.isVisible()) return compactWindow;
+	return hudWindow && !hudWindow.isDestroyed() ? hudWindow : compactWindow;
+}
+
+function createWindow(mode) {
+	const compact = mode === "compact";
+	const win = new BrowserWindow({
+		width: compact ? 400 : 1360,
+		height: compact ? 620 : 860,
+		minWidth: compact ? 340 : 980,
+		minHeight: compact ? 460 : 640,
+		frame: false,
+		alwaysOnTop: compact,
+		show: false,
+		backgroundColor: "#03070d",
+		title: "Jarvis",
+		webPreferences: {
+			preload: PRELOAD,
+			contextIsolation: true,
+			nodeIntegration: false,
+			sandbox: true,
+			backgroundThrottling: false,
+		},
+	});
+	win.loadFile(RENDERER, { query: { mode } });
+	win.once("ready-to-show", () => win.show());
+	win.webContents.setWindowOpenHandler(({ url }) => {
+		if (/^https?:/i.test(url)) shell.openExternal(url);
+		return { action: "deny" };
+	});
+	win.webContents.on("will-navigate", (e) => e.preventDefault());
+	return win;
+}
+
+function openHud() {
+	if (hudWindow && !hudWindow.isDestroyed()) {
+		if (hudWindow.isMinimized()) hudWindow.restore();
+		hudWindow.show();
+		hudWindow.focus();
+		return;
+	}
+	hudWindow = createWindow("hud");
+	hudWindow.on("closed", () => {
+		hudWindow = null;
+	});
+}
+
+function toggleCompact() {
+	if (compactWindow && !compactWindow.isDestroyed()) {
+		if (compactWindow.isVisible() && compactWindow.isFocused()) compactWindow.hide();
+		else {
+			compactWindow.show();
+			compactWindow.focus();
+		}
+		return;
+	}
+	compactWindow = createWindow("compact");
+	compactWindow.on("closed", () => {
+		compactWindow = null;
+	});
+}
+
+function askConfirm({ title, detail }) {
+	const target = activeWindow();
+	if (!target) return Promise.resolve(false);
+	if (target.isMinimized()) target.restore();
+	target.show();
+	target.focus();
+	const id = ++confirmSeq;
+	return new Promise((resolve) => {
+		pendingConfirms.set(id, resolve);
+		target.webContents.send("confirm:request", { id, title, detail });
+	});
+}
+
+function remind(message) {
+	if (Notification.isSupported()) new Notification({ title: "Jarvis reminder", body: message }).show();
+	broadcast("reminder", { message });
+}
+
+function setup() {
+	config = createConfig(dataDir());
+	memory = createMemory(dataDir());
+	tools = createTools({
+		getConfig: () => config.get(),
+		confirm: askConfirm,
+		opener: { openExternal: (u) => shell.openExternal(u), openPath: (p) => shell.openPath(p) },
+		clipboard,
+		memory,
+		notify: remind,
+	});
+	agent = createAgent({ getConfig: () => config.get(), tools, memory });
+	speech = createSpeech({
+		cacheDir: dataDir(),
+		getConfig: () => config.get(),
+		onStatus: (s) => broadcast("speech:status", s),
+	});
+
+	session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
+		cb(permission === "media" || permission === "notifications");
+	});
+	session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "media");
+
+	ipcMain.handle("agent:ask", async (_e, text) => {
+		const prompt = String(text || "").trim();
+		if (!prompt) return "";
+		if (agent.isBusy()) return "I'm still working on the last request.";
+		broadcast("agent:event", { type: "user", text: prompt });
+		currentAbort = new AbortController();
+		try {
+			return await agent.ask(prompt, {
+				signal: currentAbort.signal,
+				onEvent: (ev) => broadcast("agent:event", ev),
+			});
+		} finally {
+			currentAbort = null;
+		}
+	});
+	ipcMain.handle("agent:stop", () => {
+		currentAbort?.abort();
+		for (const [id, resolve] of pendingConfirms) {
+			resolve(false);
+			pendingConfirms.delete(id);
+		}
+	});
+	ipcMain.on("confirm:reply", (_e, { id, approved }) => {
+		const resolve = pendingConfirms.get(id);
+		if (resolve) {
+			pendingConfirms.delete(id);
+			resolve(Boolean(approved));
+			broadcast("confirm:closed", { id });
+		}
+	});
+
+	ipcMain.handle("speech:transcribe", async (_e, buffer, opts) => {
+		const text = await speech.transcribe(new Float32Array(buffer));
+		if (opts?.wake) return { text, ...matchWakeWord(text, config.get().wakeWord) };
+		return { text, woke: false, command: text };
+	});
+	ipcMain.handle("speech:preload", async () => {
+		try {
+			await speech.load();
+			return true;
+		} catch {
+			return false;
+		}
+	});
+
+	ipcMain.handle("config:get", () => config.get());
+	ipcMain.handle("config:set", (_e, patch) => {
+		const next = config.set(patch || {});
+		broadcast("config:changed", next);
+		return next;
+	});
+	ipcMain.handle("models:list", async () => {
+		try {
+			return { ok: true, models: await listModels(config.get().ollamaUrl) };
+		} catch (err) {
+			return { ok: false, models: [], error: String(err?.message || err) };
+		}
+	});
+	ipcMain.handle("memory:list", () => memory.facts());
+	ipcMain.handle("memory:forget", (_e, n) => {
+		const r = memory.forget(n);
+		broadcast("memory:changed", memory.facts());
+		return r;
+	});
+	ipcMain.handle("history:get", () => memory.history());
+	ipcMain.handle("history:clear", () => {
+		memory.clearHistory();
+		broadcast("history:cleared", null);
+		return true;
+	});
+	ipcMain.handle("system:stats", () => {
+		const total = os.totalmem();
+		return {
+			platform: process.platform,
+			hostname: os.hostname(),
+			memUsed: total - os.freemem(),
+			memTotal: total,
+			uptime: os.uptime(),
+			cpus: os.cpus().map((c) => c.times),
+		};
+	});
+
+	ipcMain.on("window:action", (e, action) => {
+		const win = BrowserWindow.fromWebContents(e.sender);
+		if (!win) return;
+		if (action === "minimize") win.minimize();
+		if (action === "maximize") win.isMaximized() ? win.unmaximize() : win.maximize();
+		if (action === "close") win === compactWindow ? win.hide() : win.close();
+		if (action === "compact") toggleCompact();
+		if (action === "hud") openHud();
+	});
+}
+
+app.on("second-instance", () => openHud());
+
+app.whenReady().then(() => {
+	setup();
+	openHud();
+	globalShortcut.register("CommandOrControl+Shift+J", toggleCompact);
+	globalShortcut.register("CommandOrControl+Shift+Space", () => {
+		const target = activeWindow();
+		if (!target) return;
+		target.webContents.send("voice:push-to-talk");
+	});
+	app.on("activate", () => {
+		if (!windows().length) openHud();
+	});
+});
+
+app.on("window-all-closed", () => {
+	if (process.platform !== "darwin") app.quit();
+});
+
+app.on("will-quit", () => {
+	globalShortcut.unregisterAll();
+	tools?.dispose();
+});

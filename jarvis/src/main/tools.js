@@ -1,0 +1,594 @@
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { execFile, spawn } = require("node:child_process");
+
+const UA =
+	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+
+function truncate(text, max = 4000) {
+	const s = String(text ?? "");
+	return s.length > max ? `${s.slice(0, max)}\n...[truncated ${s.length - max} chars]` : s;
+}
+
+function expandPath(input) {
+	if (!input) return os.homedir();
+	let p = String(input).trim().replace(/^["']|["']$/g, "");
+	if (p === "~" || p.startsWith("~/") || p.startsWith("~\\")) {
+		p = path.join(os.homedir(), p.slice(1));
+	}
+	if (!path.isAbsolute(p)) p = path.join(os.homedir(), p);
+	return path.normalize(p);
+}
+
+function runProcess(command, { cwd, timeoutMs = 60000, platform = process.platform } = {}) {
+	const isWin = platform === "win32";
+	const file = isWin ? "powershell.exe" : process.env.SHELL || "/bin/bash";
+	const args = isWin ? ["-NoProfile", "-NonInteractive", "-Command", command] : ["-lc", command];
+	return new Promise((resolve) => {
+		execFile(
+			file,
+			args,
+			{ cwd: cwd || os.homedir(), timeout: timeoutMs, maxBuffer: 5 * 1024 * 1024, windowsHide: true },
+			(error, stdout, stderr) => {
+				resolve({
+					code: error ? (typeof error.code === "number" ? error.code : 1) : 0,
+					timedOut: Boolean(error?.killed),
+					stdout: String(stdout || ""),
+					stderr: String(stderr || error?.message || ""),
+				});
+			},
+		);
+	});
+}
+
+function decodeEntities(s) {
+	return s
+		.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+		.replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(Number.parseInt(n, 16)))
+		.replace(/&nbsp;/g, " ")
+		.replace(/&quot;/g, '"')
+		.replace(/&#39;|&apos;/g, "'")
+		.replace(/&lt;/g, "<")
+		.replace(/&gt;/g, ">")
+		.replace(/&amp;/g, "&");
+}
+
+function htmlToText(html) {
+	return decodeEntities(
+		String(html)
+			.replace(/<(script|style|noscript|svg|head)[\s\S]*?<\/\1>/gi, " ")
+			.replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|section|article)>/gi, "\n")
+			.replace(/<[^>]+>/g, " "),
+	)
+		.replace(/[ \t\f\v]+/g, " ")
+		.replace(/\n\s*\n+/g, "\n\n")
+		.trim();
+}
+
+function parseDuckDuckGo(html) {
+	const results = [];
+	const blocks = String(html).split(/class="result__body|class="result results_links/);
+	for (const block of blocks.slice(1)) {
+		const link = block.match(/class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+		if (!link) continue;
+		let url = decodeEntities(link[1]);
+		const uddg = url.match(/[?&]uddg=([^&]+)/);
+		if (uddg) url = decodeURIComponent(uddg[1]);
+		if (url.startsWith("//")) url = `https:${url}`;
+		if (/duckduckgo\.com\/y\.js/.test(url)) continue;
+		const snippet = block.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/(a|div)>/);
+		results.push({
+			title: htmlToText(link[2]),
+			url,
+			snippet: snippet ? htmlToText(snippet[1]) : "",
+		});
+		if (results.length >= 6) break;
+	}
+	return results;
+}
+
+const MATH_NAMES = new Set([
+	"sqrt", "cbrt", "sin", "cos", "tan", "asin", "acos", "atan", "log", "log10", "log2",
+	"ln", "exp", "abs", "round", "floor", "ceil", "pow", "min", "max", "pi", "e",
+]);
+
+function calculate(expression) {
+	const expr = String(expression || "").replace(/\s+/g, " ").trim();
+	if (!expr) throw new Error("Empty expression");
+	if (!/^[0-9a-z+\-*/%^().,\s]+$/i.test(expr)) throw new Error("Only numbers, operators and maths functions are allowed");
+	const words = expr.match(/[a-z]+\d*/gi) || [];
+	for (const w of words) {
+		if (!MATH_NAMES.has(w.toLowerCase())) throw new Error(`Unknown name: ${w}`);
+	}
+	const js = expr
+		.replace(/\^/g, "**")
+		.replace(/[a-z]+\d*/gi, (w) => {
+			const name = w.toLowerCase();
+			if (name === "pi") return "M.PI";
+			if (name === "e") return "M.E";
+			if (name === "ln") return "M.log";
+			return `M.${name}`;
+		});
+	const value = new Function("M", `"use strict"; return (${js});`)(Math);
+	if (typeof value !== "number" || Number.isNaN(value)) throw new Error("Not a number");
+	return value;
+}
+
+function cpuSnapshot() {
+	return os.cpus().map((c) => {
+		const t = c.times;
+		return { idle: t.idle, total: t.user + t.nice + t.sys + t.idle + t.irq };
+	});
+}
+
+async function cpuPercent(ms = 250) {
+	const a = cpuSnapshot();
+	await new Promise((r) => setTimeout(r, ms));
+	const b = cpuSnapshot();
+	let idle = 0;
+	let total = 0;
+	for (let i = 0; i < a.length; i++) {
+		idle += b[i].idle - a[i].idle;
+		total += b[i].total - a[i].total;
+	}
+	return total > 0 ? Math.round((1 - idle / total) * 100) : 0;
+}
+
+function formatBytes(n) {
+	const units = ["B", "KB", "MB", "GB", "TB"];
+	let i = 0;
+	let v = n;
+	while (v >= 1024 && i < units.length - 1) {
+		v /= 1024;
+		i++;
+	}
+	return `${v.toFixed(v < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
+}
+
+function looksLikeUrl(s) {
+	return /^(https?:\/\/|www\.)/i.test(s) || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(s);
+}
+
+function psQuote(s) {
+	return `'${String(s).replace(/'/g, "''")}'`;
+}
+
+function findLinuxDesktopEntry(name) {
+	const dirs = [
+		"/usr/share/applications",
+		"/usr/local/share/applications",
+		path.join(os.homedir(), ".local/share/applications"),
+		"/var/lib/flatpak/exports/share/applications",
+		"/var/lib/snapd/desktop/applications",
+	];
+	const needle = name.toLowerCase();
+	for (const dir of dirs) {
+		let files = [];
+		try {
+			files = fs.readdirSync(dir).filter((f) => f.endsWith(".desktop"));
+		} catch {
+			continue;
+		}
+		for (const f of files) {
+			if (f.toLowerCase().includes(needle)) return f.replace(/\.desktop$/, "");
+			try {
+				const text = fs.readFileSync(path.join(dir, f), "utf8");
+				const m = text.match(/^Name=(.+)$/m);
+				if (m && m[1].toLowerCase().includes(needle)) return f.replace(/\.desktop$/, "");
+			} catch {}
+		}
+	}
+	return null;
+}
+
+async function openApp(name, platform) {
+	if (platform === "win32") {
+		const script = [
+			`$n = ${psQuote(name)}`,
+			"$app = Get-StartApps | Where-Object { $_.Name -like \"*$n*\" } | Select-Object -First 1",
+			'if ($app) { Start-Process ("shell:AppsFolder\\" + $app.AppID); "Opened " + $app.Name }',
+			'else { Start-Process -FilePath $n; "Opened " + $n }',
+		].join("; ");
+		const r = await runProcess(script, { platform, timeoutMs: 20000 });
+		if (r.code !== 0) throw new Error(r.stderr.trim() || `Could not open ${name}`);
+		return r.stdout.trim() || `Opened ${name}`;
+	}
+	if (platform === "darwin") {
+		const r = await runProcess(`open -a ${JSON.stringify(name)}`, { platform, timeoutMs: 20000 });
+		if (r.code !== 0) throw new Error(r.stderr.trim() || `Could not open ${name}`);
+		return `Opened ${name}`;
+	}
+	const entry = findLinuxDesktopEntry(name);
+	const child = entry
+		? spawn("gtk-launch", [entry], { detached: true, stdio: "ignore" })
+		: spawn(name.toLowerCase().replace(/\s+/g, "-"), [], { detached: true, stdio: "ignore" });
+	await new Promise((resolve, reject) => {
+		child.once("error", () => reject(new Error(`Could not find an app called ${name}`)));
+		child.once("spawn", resolve);
+	});
+	child.unref();
+	return `Opened ${entry || name}`;
+}
+
+function walkSearch(root, query, { maxResults = 30, maxVisited = 20000, maxDepth = 6 } = {}) {
+	const needle = query.toLowerCase();
+	const skip = new Set(["node_modules", ".git", "AppData", "Library", "$Recycle.Bin", "Windows", "proc", ".cache"]);
+	const results = [];
+	let visited = 0;
+	const stack = [{ dir: root, depth: 0 }];
+	while (stack.length && results.length < maxResults && visited < maxVisited) {
+		const { dir, depth } = stack.pop();
+		let entries = [];
+		try {
+			entries = fs.readdirSync(dir, { withFileTypes: true });
+		} catch {
+			continue;
+		}
+		for (const e of entries) {
+			visited++;
+			const full = path.join(dir, e.name);
+			if (e.name.toLowerCase().includes(needle)) {
+				results.push(`${e.isDirectory() ? "[folder] " : ""}${full}`);
+				if (results.length >= maxResults) break;
+			}
+			if (e.isDirectory() && depth < maxDepth && !skip.has(e.name) && !e.name.startsWith(".")) {
+				stack.push({ dir: full, depth: depth + 1 });
+			}
+		}
+	}
+	return results;
+}
+
+const DEFINITIONS = [
+	{
+		name: "run_command",
+		description:
+			"Run a shell command on the laptop (PowerShell on Windows, bash on macOS and Linux) and return its output. Use for anything other tools can't do: installing software, git, system settings, killing processes, checking disk space and so on. The user approves each command.",
+		parameters: {
+			type: "object",
+			properties: {
+				command: { type: "string", description: "The exact command to run" },
+				cwd: { type: "string", description: "Working folder, optional, defaults to the home folder" },
+			},
+			required: ["command"],
+		},
+	},
+	{
+		name: "open",
+		description: "Open an app by name (e.g. 'Spotify', 'Chrome', 'Calculator'), a website URL, or a file or folder path.",
+		parameters: {
+			type: "object",
+			properties: { target: { type: "string", description: "App name, URL, or file path" } },
+			required: ["target"],
+		},
+	},
+	{
+		name: "web_search",
+		description: "Search the web for current information: news, prices, facts, how-tos. Returns titles, links and snippets.",
+		parameters: {
+			type: "object",
+			properties: { query: { type: "string" } },
+			required: ["query"],
+		},
+	},
+	{
+		name: "read_webpage",
+		description: "Download a web page and return its readable text. Use after web_search to read a result in full.",
+		parameters: {
+			type: "object",
+			properties: { url: { type: "string" } },
+			required: ["url"],
+		},
+	},
+	{
+		name: "list_folder",
+		description: "List the files and folders inside a folder. Paths may start with ~ for the home folder.",
+		parameters: {
+			type: "object",
+			properties: { path: { type: "string", description: "Folder path, e.g. ~/Desktop" } },
+			required: ["path"],
+		},
+	},
+	{
+		name: "find_files",
+		description: "Find files or folders whose name contains some text, searching inside a folder and its subfolders.",
+		parameters: {
+			type: "object",
+			properties: {
+				name: { type: "string", description: "Part of the file name to look for" },
+				folder: { type: "string", description: "Where to search, defaults to the home folder" },
+			},
+			required: ["name"],
+		},
+	},
+	{
+		name: "read_file",
+		description: "Read a text file and return its contents.",
+		parameters: {
+			type: "object",
+			properties: { path: { type: "string" } },
+			required: ["path"],
+		},
+	},
+	{
+		name: "write_file",
+		description: "Create or overwrite a text file, or append to it. The user approves each write.",
+		parameters: {
+			type: "object",
+			properties: {
+				path: { type: "string" },
+				content: { type: "string" },
+				append: { type: "boolean", description: "Add to the end instead of replacing" },
+			},
+			required: ["path", "content"],
+		},
+	},
+	{
+		name: "calculate",
+		description: "Evaluate a maths expression exactly, e.g. '(1500*0.075)+sqrt(16)'. Use instead of doing arithmetic yourself.",
+		parameters: {
+			type: "object",
+			properties: { expression: { type: "string" } },
+			required: ["expression"],
+		},
+	},
+	{
+		name: "system_info",
+		description: "Get the laptop's current CPU use, memory use, uptime, operating system and free disk space.",
+		parameters: { type: "object", properties: {} },
+	},
+	{
+		name: "clipboard",
+		description: "Read the clipboard, or put text on it.",
+		parameters: {
+			type: "object",
+			properties: {
+				action: { type: "string", enum: ["read", "write"] },
+				text: { type: "string", description: "Text to copy, for write" },
+			},
+			required: ["action"],
+		},
+	},
+	{
+		name: "set_reminder",
+		description: "Remind the user about something after a number of minutes, with a notification and a spoken alert.",
+		parameters: {
+			type: "object",
+			properties: {
+				minutes: { type: "number" },
+				message: { type: "string" },
+			},
+			required: ["minutes", "message"],
+		},
+	},
+	{
+		name: "remember",
+		description: "Save a lasting fact about the user or their preferences, so you know it in future conversations.",
+		parameters: {
+			type: "object",
+			properties: { fact: { type: "string" } },
+			required: ["fact"],
+		},
+	},
+	{
+		name: "forget",
+		description: "Delete a saved memory, by its number in the memory list or by words it contains.",
+		parameters: {
+			type: "object",
+			properties: { which: { type: "string" } },
+			required: ["which"],
+		},
+	},
+];
+
+function createTools(deps = {}) {
+	const platform = deps.platform || process.platform;
+	const confirm = deps.confirm || (async () => false);
+	const getConfig = deps.getConfig || (() => ({}));
+	const fetchImpl = deps.fetchImpl || globalThis.fetch;
+	const opener = deps.opener || {};
+	const clipboard = deps.clipboard;
+	const memory = deps.memory;
+	const notify = deps.notify || (() => {});
+	const timers = new Set();
+
+	async function approve(title, detail) {
+		if (getConfig().autoApprove) return true;
+		return Boolean(await confirm({ title, detail }));
+	}
+
+	async function getText(url) {
+		const res = await fetchImpl(url, {
+			headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,*/*" },
+			signal: AbortSignal.timeout(15000),
+		});
+		if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
+		return { text: await res.text(), type: res.headers.get("content-type") || "" };
+	}
+
+	async function diskFree() {
+		if (!fs.statfsSync) return null;
+		try {
+			const s = fs.statfsSync(os.homedir());
+			return { free: s.bavail * s.bsize, total: s.blocks * s.bsize };
+		} catch {
+			return null;
+		}
+	}
+
+	const handlers = {
+		async run_command({ command, cwd }) {
+			if (!command) throw new Error("No command given");
+			const ok = await approve("Run this command?", command + (cwd ? `\n\nin ${cwd}` : ""));
+			if (!ok) return "The user declined to run this command. Ask what they want instead.";
+			const r = await runProcess(command, { cwd: cwd ? expandPath(cwd) : undefined, platform });
+			const out = [`exit code: ${r.code}${r.timedOut ? " (timed out after 60s)" : ""}`];
+			if (r.stdout.trim()) out.push(`output:\n${truncate(r.stdout.trim(), 3500)}`);
+			if (r.stderr.trim()) out.push(`errors:\n${truncate(r.stderr.trim(), 1500)}`);
+			return out.join("\n");
+		},
+
+		async open({ target }) {
+			const t = String(target || "").trim();
+			if (!t) throw new Error("Nothing to open");
+			if (looksLikeUrl(t)) {
+				const url = /^https?:\/\//i.test(t) ? t : `https://${t}`;
+				await opener.openExternal(url);
+				return `Opened ${url}`;
+			}
+			const p = expandPath(t);
+			if (/[\\/]/.test(t) || t.startsWith("~")) {
+				if (!fs.existsSync(p)) throw new Error(`No file or folder at ${p}`);
+				const err = await opener.openPath(p);
+				if (err) throw new Error(err);
+				return `Opened ${p}`;
+			}
+			return openApp(t, platform);
+		},
+
+		async web_search({ query }) {
+			if (!query) throw new Error("No query");
+			const q = encodeURIComponent(query);
+			let results = [];
+			try {
+				const { text } = await getText(`https://html.duckduckgo.com/html/?q=${q}`);
+				results = parseDuckDuckGo(text);
+			} catch {}
+			if (!results.length) {
+				const { text } = await getText(
+					`https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch=${q}`,
+				);
+				const data = JSON.parse(text);
+				results = (data.query?.search || []).map((r) => ({
+					title: r.title,
+					url: `https://en.wikipedia.org/wiki/${encodeURIComponent(r.title.replace(/ /g, "_"))}`,
+					snippet: htmlToText(r.snippet),
+				}));
+			}
+			if (!results.length) return "No results found.";
+			return results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`).join("\n");
+		},
+
+		async read_webpage({ url }) {
+			const u = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+			const { text, type } = await getText(u);
+			const body = /html/i.test(type) || /<html/i.test(text) ? htmlToText(text) : text;
+			return truncate(body, 6000);
+		},
+
+		async list_folder({ path: p }) {
+			const dir = expandPath(p);
+			const entries = fs.readdirSync(dir, { withFileTypes: true });
+			const lines = entries.slice(0, 200).map((e) => {
+				if (e.isDirectory()) return `[folder] ${e.name}`;
+				let size = "";
+				try {
+					size = ` (${formatBytes(fs.statSync(path.join(dir, e.name)).size)})`;
+				} catch {}
+				return `${e.name}${size}`;
+			});
+			const more = entries.length > 200 ? `\n...and ${entries.length - 200} more` : "";
+			return `${dir}\n${lines.join("\n") || "(empty)"}${more}`;
+		},
+
+		async find_files({ name, folder }) {
+			if (!name) throw new Error("No name to search for");
+			const root = expandPath(folder);
+			const found = walkSearch(root, name);
+			return found.length ? found.join("\n") : `Nothing named like "${name}" under ${root}`;
+		},
+
+		async read_file({ path: p }) {
+			const file = expandPath(p);
+			const stat = fs.statSync(file);
+			if (stat.isDirectory()) return handlers.list_folder({ path: file });
+			if (stat.size > 2 * 1024 * 1024) throw new Error(`File is too large to read (${formatBytes(stat.size)})`);
+			const buf = fs.readFileSync(file);
+			if (buf.includes(0)) throw new Error("That looks like a binary file, not text");
+			return truncate(buf.toString("utf8"), 8000);
+		},
+
+		async write_file({ path: p, content, append }) {
+			const file = expandPath(p);
+			const verb = append ? "Append to" : fs.existsSync(file) ? "Overwrite" : "Create";
+			const ok = await approve(`${verb} this file?`, `${file}\n\n${truncate(content, 400)}`);
+			if (!ok) return "The user declined this file change.";
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			if (append) fs.appendFileSync(file, String(content ?? ""));
+			else fs.writeFileSync(file, String(content ?? ""));
+			return `${append ? "Appended to" : "Saved"} ${file}`;
+		},
+
+		async calculate({ expression }) {
+			const value = calculate(expression);
+			return `${expression} = ${Number.isInteger(value) ? value : Number(value.toPrecision(12))}`;
+		},
+
+		async system_info() {
+			const total = os.totalmem();
+			const used = total - os.freemem();
+			const disk = await diskFree();
+			const lines = [
+				`OS: ${os.type()} ${os.release()} (${os.arch()})`,
+				`Computer: ${os.hostname()}`,
+				`CPU: ${os.cpus()[0]?.model?.trim() || "unknown"}, ${os.cpus().length} threads, ${await cpuPercent()}% busy`,
+				`Memory: ${formatBytes(used)} of ${formatBytes(total)} used (${Math.round((used / total) * 100)}%)`,
+				`Uptime: ${Math.floor(os.uptime() / 3600)}h ${Math.floor((os.uptime() % 3600) / 60)}m`,
+			];
+			if (disk) lines.push(`Disk: ${formatBytes(disk.free)} free of ${formatBytes(disk.total)}`);
+			return lines.join("\n");
+		},
+
+		async clipboard({ action, text }) {
+			if (!clipboard) throw new Error("Clipboard is not available");
+			if (action === "write") {
+				clipboard.writeText(String(text ?? ""));
+				return "Copied to the clipboard.";
+			}
+			return truncate(clipboard.readText() || "(the clipboard is empty)", 4000);
+		},
+
+		async set_reminder({ minutes, message }) {
+			const m = Number(minutes);
+			if (!Number.isFinite(m) || m <= 0 || m > 24 * 60) throw new Error("Minutes must be between 0 and 1440");
+			const timer = setTimeout(() => {
+				timers.delete(timer);
+				notify(String(message || "Reminder"));
+			}, m * 60000);
+			timers.add(timer);
+			const at = new Date(Date.now() + m * 60000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+			return `Reminder set for ${at}: ${message}`;
+		},
+
+		async remember({ fact }) {
+			if (!memory) throw new Error("Memory is not available");
+			return memory.remember(fact);
+		},
+
+		async forget({ which }) {
+			if (!memory) throw new Error("Memory is not available");
+			return memory.forget(which);
+		},
+	};
+
+	return {
+		definitions: DEFINITIONS.map((d) => ({ type: "function", function: d })),
+		names: DEFINITIONS.map((d) => d.name),
+		async run(name, args) {
+			const handler = handlers[name];
+			if (!handler) return { ok: false, output: `Unknown tool: ${name}` };
+			try {
+				return { ok: true, output: String(await handler(args || {})) };
+			} catch (err) {
+				return { ok: false, output: `Error: ${err?.message || err}` };
+			}
+		},
+		dispose() {
+			for (const t of timers) clearTimeout(t);
+			timers.clear();
+		},
+	};
+}
+
+module.exports = { createTools, calculate, expandPath, htmlToText, parseDuckDuckGo, looksLikeUrl, runProcess };

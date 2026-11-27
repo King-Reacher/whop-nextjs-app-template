@@ -1,0 +1,251 @@
+const os = require("node:os");
+
+const MAX_STEPS = 10;
+
+function platformName(p = process.platform) {
+	return p === "win32" ? "Windows" : p === "darwin" ? "macOS" : "Linux";
+}
+
+function buildSystemPrompt(config, facts, platform = process.platform) {
+	const now = new Date();
+	const memories = facts.length ? facts.map((f, i) => `${i + 1}. ${f}`).join("\n") : "(nothing saved yet)";
+	return `You are Jarvis, ${config.userName}'s personal AI assistant, running locally on their ${platformName(platform)} laptop.
+
+Personality: calm, sharp and loyal, with a light British butler wit. Call the user "${config.userName}" now and then, or "sir" sparingly.
+
+How to work:
+- You can act on the laptop with your tools. When a request needs real information or an action, use a tool. Never pretend you did something or invent results.
+- For several steps, do them one after another, checking each result before the next.
+- Use web_search for anything current (news, prices, scores, weather) and read_webpage to read a result.
+- Use calculate for any arithmetic.
+- Shell commands run in ${platform === "win32" ? "PowerShell" : "bash"}. Prefer simple, safe commands. Never delete files or change system settings unless the user clearly asked.
+- If a tool fails, try another way or explain plainly what went wrong.
+- When the user tells you something lasting about themselves, save it with remember.
+
+Replies are usually spoken aloud: keep them short and natural, one to three sentences, unless the user asks for detail, code or a list. No markdown tables.
+
+Now: ${now.toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" })}
+Home folder: ${os.homedir()}
+
+About ${config.userName}: ${config.profile || "(not set)"}
+
+Things you remember:
+${memories}`;
+}
+
+function createThinkFilter() {
+	let inThink = false;
+	let pending = "";
+	function flush() {
+		const rest = inThink ? "" : pending;
+		pending = "";
+		return rest;
+	}
+	return Object.assign(push, { flush });
+	function push(chunk) {
+		pending += chunk;
+		let out = "";
+		for (;;) {
+			if (inThink) {
+				const end = pending.indexOf("</think>");
+				if (end < 0) {
+					pending = pending.slice(-8);
+					return out;
+				}
+				pending = pending.slice(end + 8);
+				inThink = false;
+			} else {
+				const start = pending.indexOf("<think>");
+				if (start < 0) {
+					const safe = pending.length - 7;
+					if (safe > 0) {
+						out += pending.slice(0, safe);
+						pending = pending.slice(safe);
+					}
+					return out;
+				}
+				out += pending.slice(0, start);
+				pending = pending.slice(start + 7);
+				inThink = true;
+			}
+		}
+	}
+}
+
+function stripThink(text) {
+	return String(text || "")
+		.replace(/<think>[\s\S]*?<\/think>/g, "")
+		.replace(/<think>[\s\S]*$/, "")
+		.trim();
+}
+
+function parseArgs(raw) {
+	if (raw && typeof raw === "object") return raw;
+	try {
+		return JSON.parse(raw || "{}");
+	} catch {
+		return {};
+	}
+}
+
+function toolCallFromText(text, names) {
+	const cleaned = stripThink(text)
+		.replace(/^```(?:json)?\s*/i, "")
+		.replace(/\s*```$/, "")
+		.trim();
+	if (!cleaned.startsWith("{")) return null;
+	try {
+		const obj = JSON.parse(cleaned);
+		const name = obj.name || obj.function?.name || obj.tool;
+		const args = obj.arguments || obj.parameters || obj.function?.arguments || obj.args || {};
+		if (name && names.includes(name)) return { function: { name, arguments: parseArgs(args) } };
+	} catch {}
+	return null;
+}
+
+function friendlyError(err, config) {
+	const msg = String(err?.message || err);
+	if (/ECONNREFUSED|fetch failed|ENOTFOUND|connect/i.test(msg)) {
+		return `I can't reach Ollama at ${config.ollamaUrl}. Install it from ollama.com, make sure it's running, then run: ollama pull ${config.model}`;
+	}
+	if (/not found|pull/i.test(msg) && /model/i.test(msg)) {
+		return `The model ${config.model} isn't installed. Open a terminal and run: ollama pull ${config.model}`;
+	}
+	if (/does not support tools/i.test(msg)) {
+		return `The model ${config.model} can't use tools. Pick one that can, such as qwen3:8b or llama3.1:8b, in settings.`;
+	}
+	return `Something went wrong: ${msg}`;
+}
+
+async function* readNdjson(body) {
+	const decoder = new TextDecoder();
+	let buffer = "";
+	for await (const chunk of body) {
+		buffer += decoder.decode(chunk, { stream: true });
+		let nl = buffer.indexOf("\n");
+		while (nl >= 0) {
+			const line = buffer.slice(0, nl).trim();
+			buffer = buffer.slice(nl + 1);
+			if (line) yield JSON.parse(line);
+			nl = buffer.indexOf("\n");
+		}
+	}
+	if (buffer.trim()) yield JSON.parse(buffer.trim());
+}
+
+function createAgent({ getConfig, tools, memory, fetchImpl = globalThis.fetch, platform = process.platform }) {
+	let busy = false;
+
+	async function chatOnce(config, messages, emit, signal) {
+		const res = await fetchImpl(`${config.ollamaUrl.replace(/\/$/, "")}/api/chat`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				model: config.model,
+				messages,
+				tools: tools.definitions,
+				stream: true,
+				keep_alive: "30m",
+				options: { temperature: 0.4, num_ctx: 8192 },
+			}),
+			signal,
+		});
+		if (!res.ok) {
+			let detail = "";
+			try {
+				detail = (await res.json()).error || "";
+			} catch {}
+			throw new Error(detail || `Ollama returned HTTP ${res.status}`);
+		}
+		const filter = createThinkFilter();
+		let content = "";
+		const toolCalls = [];
+		for await (const part of readNdjson(res.body)) {
+			if (part.error) throw new Error(part.error);
+			const m = part.message || {};
+			if (m.content) {
+				content += m.content;
+				const visible = filter(m.content);
+				if (visible) emit({ type: "token", text: visible });
+			}
+			if (Array.isArray(m.tool_calls)) toolCalls.push(...m.tool_calls);
+		}
+		const tail = filter.flush();
+		if (tail) emit({ type: "token", text: tail });
+		return { content, toolCalls };
+	}
+
+	async function ask(text, { onEvent = () => {}, signal } = {}) {
+		if (busy) throw new Error("Jarvis is still working on the last request");
+		busy = true;
+		const config = getConfig();
+		const emit = (e) => {
+			try {
+				onEvent(e);
+			} catch {}
+		};
+		const messages = [
+			{ role: "system", content: buildSystemPrompt(config, memory ? memory.facts() : [], platform) },
+			...(memory ? memory.history() : []),
+			{ role: "user", content: text },
+		];
+		try {
+			emit({ type: "thinking" });
+			for (let step = 0; step < MAX_STEPS; step++) {
+				const { content, toolCalls } = await chatOnce(config, messages, emit, signal);
+				let calls = toolCalls;
+				if (!calls.length) {
+					const fromText = toolCallFromText(content, tools.names);
+					if (fromText) calls = [fromText];
+				}
+				if (!calls.length) {
+					const answer = stripThink(content) || "Done.";
+					if (memory) memory.addTurn(text, answer);
+					emit({ type: "done", text: answer });
+					return answer;
+				}
+				emit({ type: "reset" });
+				messages.push({ role: "assistant", content: stripThink(content), tool_calls: calls });
+				for (const call of calls) {
+					if (signal?.aborted) throw new Error("Stopped");
+					const name = call.function?.name;
+					const args = parseArgs(call.function?.arguments);
+					emit({ type: "tool", name, args });
+					const result = await tools.run(name, args);
+					emit({ type: "tool_result", name, ok: result.ok, output: result.output });
+					messages.push({ role: "tool", tool_name: name, content: result.output });
+				}
+				emit({ type: "thinking" });
+			}
+			const answer = "I took too many steps on that one and stopped. Could you break it into smaller requests?";
+			emit({ type: "done", text: answer });
+			return answer;
+		} catch (err) {
+			const aborted = signal?.aborted || err?.name === "AbortError" || err?.message === "Stopped";
+			const message = aborted ? "Stopped." : friendlyError(err, config);
+			emit({ type: aborted ? "done" : "error", text: message });
+			return message;
+		} finally {
+			busy = false;
+		}
+	}
+
+	return { ask, isBusy: () => busy };
+}
+
+async function listModels(ollamaUrl, fetchImpl = globalThis.fetch) {
+	const res = await fetchImpl(`${ollamaUrl.replace(/\/$/, "")}/api/tags`, { signal: AbortSignal.timeout(3000) });
+	if (!res.ok) throw new Error(`HTTP ${res.status}`);
+	const data = await res.json();
+	return (data.models || []).map((m) => m.name);
+}
+
+module.exports = {
+	createAgent,
+	listModels,
+	buildSystemPrompt,
+	createThinkFilter,
+	stripThink,
+	toolCallFromText,
+	friendlyError,
+};

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app" class="mode-hud">
+	<header class="titlebar">
+		<div class="brand">
+			<div class="brand-mark"><span></span></div>
+			<div>
+				<div class="brand-name">J.A.R.V.I.S</div>
+				<div class="brand-sub">Personal assistant system</div>
+			</div>
+		</div>
+		<div class="status-row">
+			<div class="chip" id="chip-brain"><i></i><span>Brain</span><b>connecting</b></div>
+			<div class="chip" id="chip-ears"><i></i><span>Ears</span><b>off</b></div>
+			<div class="chip clock" id="clock">--:--</div>
+		</div>
+		<div class="win-buttons">
+			<button class="icon-btn" data-action="compact" title="Compact chat (Ctrl+Shift+J)">
+				<svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h4"/></svg>
+			</button>
+			<button class="icon-btn hud-only-inverse" data-action="hud" title="Open full screen">
+				<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/></svg>
+			</button>
+			<button class="icon-btn" id="open-settings" title="Settings">
+				<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+			</button>
+			<span class="sep"></span>
+			<button class="icon-btn" data-action="minimize" title="Minimise"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+			<button class="icon-btn hud-only" data-action="maximize" title="Maximise"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg></button>
+			<button class="icon-btn close" data-action="close" title="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+		</div>
+	</header>
+
+	<aside class="panel left hud-only">
+		<section class="card">
+			<h3><span>System</span><em id="host">local</em></h3>
+			<div class="gauges">
+				<div class="gauge" id="gauge-cpu"><svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42"/><circle class="value" cx="50" cy="50" r="42"/></svg><div><b>0%</b><span>CPU</span></div></div>
+				<div class="gauge" id="gauge-ram"><svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42"/><circle class="value" cx="50" cy="50" r="42"/></svg><div><b>0%</b><span>Memory</span></div></div>
+			</div>
+			<dl class="facts">
+				<div><dt>Uptime</dt><dd id="stat-uptime">-</dd></div>
+				<div><dt>Memory</dt><dd id="stat-mem">-</dd></div>
+				<div><dt>Battery</dt><dd id="stat-battery">-</dd></div>
+				<div><dt>Platform</dt><dd id="stat-platform">-</dd></div>
+			</dl>
+		</section>
+		<section class="card grow">
+			<h3><span>Memory core</span><em id="memory-count">0</em></h3>
+			<ul id="memory-list" class="memory-list"></ul>
+		</section>
+		<section class="card activity-card">
+			<h3><span>Activity</span></h3>
+			<ul id="activity" class="activity"></ul>
+		</section>
+	</aside>
+
+	<main class="core">
+		<div class="core-frame">
+			<canvas id="orb"></canvas>
+			<div class="state" id="state-label">Standing by</div>
+			<div class="caption" id="caption">Say "Jarvis" or press Ctrl+Shift+Space</div>
+		</div>
+	</main>
+
+	<aside class="panel right">
+		<section class="card chat">
+			<h3 class="hud-only"><span>Comms</span><button class="link-btn" id="clear-chat">Clear</button></h3>
+			<div id="messages" class="messages"></div>
+		</section>
+	</aside>
+
+	<footer class="commandbar">
+		<button class="mic" id="mic" title="Talk (Ctrl+Shift+Space)">
+			<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+		</button>
+		<form id="ask-form" autocomplete="off">
+			<input id="ask-input" placeholder="Ask Jarvis anything, or tell it what to do..." spellcheck="false">
+			<button type="submit" id="send" class="send" title="Send">
+				<svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg>
+			</button>
+			<button type="button" id="stop" class="stop" title="Stop" hidden>
+				<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+			</button>
+		</form>
+		<label class="toggle hud-only" title="Always listen for the wake word">
+			<input type="checkbox" id="wake-toggle"><span></span><em>Wake word</em>
+		</label>
+	</footer>
+
+	<div class="modal" id="confirm-modal" hidden>
+		<div class="modal-card warn">
+			<div class="modal-kicker">Permission needed</div>
+			<h2 id="confirm-title">Run this command?</h2>
+			<pre id="confirm-detail"></pre>
+			<div class="modal-actions">
+				<button class="btn ghost" id="confirm-deny">Deny <kbd>Esc</kbd></button>
+				<button class="btn primary" id="confirm-approve">Approve <kbd>Enter</kbd></button>
+			</div>
+		</div>
+	</div>
+
+	<div class="modal" id="settings-modal" hidden>
+		<form class="modal-card settings" id="settings-form">
+			<div class="modal-kicker">Configuration</div>
+			<h2>Settings</h2>
+			<div class="settings-grid">
+				<label>Your name<input name="userName"></label>
+				<label>AI model
+					<select name="model" id="model-select"></select>
+					<small id="model-hint">Models installed in Ollama</small>
+				</label>
+				<label class="wide">About you <textarea name="profile" rows="3"></textarea><small>Jarvis reads this before every reply.</small></label>
+				<label>Ollama address<input name="ollamaUrl"></label>
+				<label>Speech recognition
+					<select name="whisperModel">
+						<option value="Xenova/whisper-tiny.en">Fast (tiny, 40 MB)</option>
+						<option value="Xenova/whisper-base.en">Balanced (base, 80 MB)</option>
+						<option value="Xenova/whisper-small.en">Accurate (small, 250 MB)</option>
+					</select>
+				</label>
+				<label>Wake word<input name="wakeWord"></label>
+				<label>Voice<select name="voiceName" id="voice-select"></select></label>
+				<label>Speaking speed<input type="range" name="speechRate" min="0.7" max="1.4" step="0.05"></label>
+				<div class="checks wide">
+					<label class="check"><input type="checkbox" name="speakReplies"> Speak replies out loud</label>
+					<label class="check"><input type="checkbox" name="alwaysListening"> Always listen for the wake word</label>
+					<label class="check danger"><input type="checkbox" name="autoApprove"> Run commands and file changes without asking (risky)</label>
+				</div>
+			</div>
+			<div class="modal-actions">
+				<button type="button" class="btn ghost" id="settings-cancel">Cancel</button>
+				<button type="submit" class="btn primary">Save</button>
+			</div>
+		</form>
+	</div>
+
+	<div class="toast" id="toast" hidden></div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

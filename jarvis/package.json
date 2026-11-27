@@ -1,0 +1,40 @@
+{
+	"name": "jarvis",
+	"productName": "Jarvis",
+	"version": "1.0.0",
+	"description": "A personal AI assistant for your laptop. Runs on a free local model through Ollama, listens and speaks, and acts on your computer.",
+	"main": "src/main/main.js",
+	"private": true,
+	"author": "Divine Ademola Matthew",
+	"license": "MIT",
+	"scripts": {
+		"start": "electron .",
+		"test": "node --test \"test/*.test.js\"",
+		"dist": "electron-builder",
+		"dist:win": "electron-builder --win",
+		"dist:mac": "electron-builder --mac",
+		"dist:linux": "electron-builder --linux"
+	},
+	"dependencies": {
+		"@huggingface/transformers": "^3.7.0"
+	},
+	"devDependencies": {
+		"electron": "^44.0.0",
+		"electron-builder": "^26.0.0"
+	},
+	"build": {
+		"appId": "com.divine.jarvis",
+		"productName": "Jarvis",
+		"files": ["src/**/*", "package.json"],
+		"asarUnpack": ["node_modules/onnxruntime-node/**", "node_modules/sharp/**"],
+		"win": { "target": "nsis" },
+		"mac": {
+			"target": "dmg",
+			"category": "public.app-category.productivity",
+			"extendInfo": {
+				"NSMicrophoneUsageDescription": "Jarvis listens to your voice commands."
+			}
+		},
+		"linux": { "target": "AppImage", "category": "Utility" }
+	}
+}
