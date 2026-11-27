@@ -63,6 +63,25 @@ npm start
 
 The first time you talk to it, Klaus downloads its speech recognition model (about 80 MB). After that, everything works offline except web search.
 
+## Coding, building apps and improving itself
+
+| Ask it to... | Example |
+| --- | --- |
+| Build an app | "Build me a React app that tracks my trades, then run it" |
+| Work on a project | "In my mcashpoint folder, find where login is handled and add a lockout after 5 tries" |
+| Fix things | "The build fails, fix it" |
+| Run things | "Start the dev server and tell me if it errors" |
+| Learn a routine | "Remember how to do my morning gold brief" (saved as a skill) |
+| Improve itself | "Add a tool that tells me the weather" |
+
+Klaus works like a careful engineer: it reads the project (`project_tree`, `search_code`, `view_code`), makes exact edits (`edit_file`, shown to you as a diff to approve), runs the tests or build and fixes what fails, and keeps dev servers running in the background.
+
+**Skills:** when Klaus works out a new multi-step task, it saves the steps as a skill and reuses them next time. Skills live in its data folder as plain text you can read.
+
+**Improving its own code:** when you run Klaus from source (`npm start`), it can change its own code. It must back itself up first (enforced in code), you approve every edit, it runs its own test suite, and it only restarts if the tests pass. If anything breaks, `rollback_self` restores the backup. An installed copy of Klaus is sealed and can only learn skills.
+
+**Its brain:** by default Klaus thinks with an open AI model that runs entirely on your laptop through Ollama: free, offline and private, with no company involved. If you ever want more power for big coding jobs, Settings, Brain, "Borrow an online AI" connects to Gemini, Groq or OpenRouter (all have free tiers), or a paid one. Your key is stored encrypted, and with an online brain your messages go to that company. This is optional and off by default.
+
 ## Trading with MetaTrader 5
 
 Klaus can read your MT5 account, analyse the market, brainstorm ideas with you, and place and manage trades. **You approve every trade, change and close on screen.** Nothing reaches your broker until you click Approve, and no setting can turn that off.
@@ -185,6 +204,9 @@ npm test   # unit and integration tests, no Ollama needed
 | `src/main/sandbox.js` | Sealed sandbox for running custom indicator code |
 | `src/main/mt5_bridge.py` | Python bridge to MetaTrader 5 |
 | `src/main/scheduler.js` | Scheduled and repeating tasks |
+| `src/main/coding.js` | Code reading, searching, editing and background processes |
+| `src/main/self.js` | Skills and safe self-improvement |
+| `src/main/providers.js` | Talking to the brain: Ollama or an OpenAI-compatible API |
 | `src/main/speech.js` | Offline speech recognition (Whisper) and wake word |
 | `src/main/memory.js` | Saved facts and chat history |
 | `src/renderer/` | The interface: orb, chat, settings, voice capture |

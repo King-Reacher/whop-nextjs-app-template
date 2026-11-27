@@ -23,6 +23,10 @@ const DEFAULTS = {
 	tradeMaxRiskPct: 2,
 	tradeMaxLot: 1,
 	tradingStrategy: "Trades gold (XAUUSD), mainly in the London session.",
+	provider: "ollama",
+	apiBaseUrl: "",
+	apiModel: "",
+	apiKeyEnc: "",
 };
 
 function readJson(file, fallback) {

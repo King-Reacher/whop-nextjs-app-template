@@ -1,4 +1,5 @@
 const os = require("node:os");
+const { chat } = require("./providers");
 
 const DEFAULT_MAX_STEPS = 30;
 
@@ -39,6 +40,16 @@ Trading (MetaTrader 5):
 - Before place_trade, say in a sentence what you propose and why. The user approves every trade, change and close on screen.
 - Brainstorming: be a sharp, honest trading partner. Ask what they see, test the idea against real candles and levels, say what would prove it wrong and what it risks. Never promise profit or certainty. You may answer in more detail while brainstorming.
 - ${config.userName}'s strategy: ${config.tradingStrategy || "(not set)"}
+
+Coding and building apps:
+- Work like a careful senior engineer. Understand first with project_tree, search_code and view_code. Make small, exact changes with edit_file, create new files with write_file, then run the tests or build with run_command and fix whatever fails before saying you are done.
+- Start dev servers and other long-running commands with start_process, and read their output with check_process.
+- For a new app, scaffold it with the official tool (npm create vite@latest, npx create-next-app@latest, python -m venv and so on, adding flags so it does not ask questions), then build it up feature by feature, testing as you go.
+- When you finish, say what you built, where it is and how to run it.
+
+Improving yourself:
+- When the user asks you to get better at something or add an ability, use klaus_source, then backup_self, change your code with edit_file, run test_self, and restart_self only if the tests pass. If they fail, fix them or rollback_self.
+- After working out a new multi-step task, save the steps with save_skill so you do it right next time.
 
 TradingView and indicators:
 - TradingView indicators are written in Pine Script. To understand one, get its code: get_pine_source from its tradingview.com/script page, read_selected_text if the user highlights it, or ask them to paste it. Then explain plainly what it calculates, what it plots and when it signals.
@@ -130,6 +141,10 @@ function toolCallFromText(text, names) {
 
 function friendlyError(err, config) {
 	const msg = String(err?.message || err);
+	if (config.provider === "openai") {
+		if (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT/i.test(msg)) return `I can't reach the API at ${config.apiBaseUrl}. Check your internet, or switch the brain back to Ollama in settings.`;
+		return msg.startsWith("The API") || msg.startsWith("Add your") || msg.startsWith("Set the") ? msg : `Something went wrong: ${msg}`;
+	}
 	if (/ECONNREFUSED|fetch failed|ENOTFOUND|connect/i.test(msg)) {
 		return `I can't reach Ollama at ${config.ollamaUrl}. Install it from ollama.com, make sure it's running, then run: ollama pull ${config.model}`;
 	}
@@ -142,59 +157,22 @@ function friendlyError(err, config) {
 	return `Something went wrong: ${msg}`;
 }
 
-async function* readNdjson(body) {
-	const decoder = new TextDecoder();
-	let buffer = "";
-	for await (const chunk of body) {
-		buffer += decoder.decode(chunk, { stream: true });
-		let nl = buffer.indexOf("\n");
-		while (nl >= 0) {
-			const line = buffer.slice(0, nl).trim();
-			buffer = buffer.slice(nl + 1);
-			if (line) yield JSON.parse(line);
-			nl = buffer.indexOf("\n");
-		}
-	}
-	if (buffer.trim()) yield JSON.parse(buffer.trim());
-}
-
-function createAgent({ getConfig, tools, memory, fetchImpl = globalThis.fetch, platform = process.platform }) {
+function createAgent({ getConfig, tools, memory, fetchImpl = globalThis.fetch, platform = process.platform, extraPrompt = () => "" }) {
 	let busy = false;
 
 	async function chatOnce(config, messages, emit, signal) {
-		const res = await fetchImpl(`${config.ollamaUrl.replace(/\/$/, "")}/api/chat`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				model: config.model,
-				messages,
-				tools: tools.definitions,
-				stream: true,
-				keep_alive: "30m",
-				options: { temperature: 0.4, num_ctx: Number(config.contextSize) || 16384 },
-			}),
-			signal,
-		});
-		if (!res.ok) {
-			let detail = "";
-			try {
-				detail = (await res.json()).error || "";
-			} catch {}
-			throw new Error(detail || `Ollama returned HTTP ${res.status}`);
-		}
 		const filter = createThinkFilter();
-		let content = "";
-		const toolCalls = [];
-		for await (const part of readNdjson(res.body)) {
-			if (part.error) throw new Error(part.error);
-			const m = part.message || {};
-			if (m.content) {
-				content += m.content;
-				const visible = filter(m.content);
+		const { content, toolCalls } = await chat({
+			config,
+			messages,
+			tools: tools.definitions,
+			signal,
+			fetchImpl,
+			onText: (t) => {
+				const visible = filter(t);
 				if (visible) emit({ type: "token", text: visible });
-			}
-			if (Array.isArray(m.tool_calls)) toolCalls.push(...m.tool_calls);
-		}
+			},
+		});
 		const tail = filter.flush();
 		if (tail) emit({ type: "token", text: tail });
 		return { content, toolCalls };
@@ -211,7 +189,7 @@ function createAgent({ getConfig, tools, memory, fetchImpl = globalThis.fetch, p
 		};
 		tools.beginTask?.();
 		const messages = [
-			{ role: "system", content: buildSystemPrompt(config, memory ? memory.facts() : [], platform) },
+			{ role: "system", content: buildSystemPrompt(config, memory ? memory.facts() : [], platform) + (extraPrompt() || "") },
 			...(memory ? memory.history() : []),
 			{ role: "user", content: text },
 		];

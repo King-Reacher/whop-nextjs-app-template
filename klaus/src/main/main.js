@@ -11,6 +11,7 @@ const {
 	session,
 	screen,
 	desktopCapturer,
+	safeStorage,
 } = require("electron");
 const { createConfig } = require("./config");
 const { createMemory } = require("./memory");
@@ -22,6 +23,9 @@ const { askVision } = require("./vision");
 const { createScheduler } = require("./scheduler");
 const { createMt5 } = require("./mt5");
 const { createTrading } = require("./trading");
+const { createCodingTools } = require("./coding");
+const { createSkills, createSkillTools, createSelf } = require("./self");
+const { runProcess } = require("./tools");
 
 const RENDERER = path.join(__dirname, "..", "renderer", "index.html");
 const PRELOAD = path.join(__dirname, "preload.js");
@@ -44,6 +48,9 @@ let agent;
 let speech;
 let scheduler;
 let mt5;
+let coding;
+let self;
+let skills;
 
 function windows() {
 	return [hudWindow, compactWindow].filter((w) => w && !w.isDestroyed());
@@ -179,6 +186,31 @@ function toScreenPoint(x, y, shot) {
 	return { x: dip.x * sf, y: dip.y * sf };
 }
 
+function encryptKey(key) {
+	if (!key) return "";
+	if (safeStorage.isEncryptionAvailable()) return `enc:${safeStorage.encryptString(key).toString("base64")}`;
+	return `raw:${Buffer.from(key).toString("base64")}`;
+}
+
+function decryptKey(stored) {
+	try {
+		if (stored?.startsWith("enc:")) return safeStorage.decryptString(Buffer.from(stored.slice(4), "base64"));
+		if (stored?.startsWith("raw:")) return Buffer.from(stored.slice(4), "base64").toString();
+	} catch {}
+	return "";
+}
+
+// The API key is decrypted only for the code that calls the API; the interface never sees it.
+function runtimeConfig() {
+	const c = config.get();
+	return { ...c, apiKey: decryptKey(c.apiKeyEnc) };
+}
+
+function publicConfig() {
+	const { apiKeyEnc, ...rest } = config.get();
+	return { ...rest, hasApiKey: Boolean(apiKeyEnc) };
+}
+
 function remind(message) {
 	if (Notification.isSupported()) new Notification({ title: "Klaus reminder", body: message }).show();
 	broadcast("reminder", { message });
@@ -187,9 +219,25 @@ function remind(message) {
 function setup() {
 	config = createConfig(dataDir());
 	memory = createMemory(dataDir());
-	mt5 = createMt5({ getConfig: () => config.get() });
+	mt5 = createMt5({ getConfig: runtimeConfig });
+	skills = createSkills(path.join(dataDir(), "skills"));
+	self = createSelf({
+		appDir: app.getAppPath(),
+		backupDir: path.join(dataDir(), "backups"),
+		isPackaged: app.isPackaged,
+		runTests: () => runProcess("npm test", { cwd: app.getAppPath(), timeoutMs: 300000 }),
+		restart: () => {
+			app.relaunch();
+			app.exit(0);
+		},
+		approve: (title, detail) => tools.approve(title, detail),
+	});
+	coding = createCodingTools({ approve: (title, detail) => tools.approve(title, detail), guardWrite: (f) => self.guardWrite(f) });
 	tools = createTools({
-		getConfig: () => config.get(),
+		getConfig: runtimeConfig,
+		guardWrite: (f) => self.guardWrite(f),
+		onBeginTask: () => self.beginTask(),
+		extensions: [coding, createSkillTools(skills), self],
 		confirm: askConfirm,
 		opener: { openExternal: (u) => shell.openExternal(u), openPath: (p) => shell.openPath(p) },
 		clipboard,
@@ -201,7 +249,7 @@ function setup() {
 		vision: (prompt, imageBase64) => askVision({ config: config.get(), prompt, imageBase64 }),
 		trading: createTrading({
 			mt5,
-			getConfig: () => config.get(),
+			getConfig: runtimeConfig,
 			confirmTrade: async (req) => (await askConfirm(req)) === true,
 			confirmCode: (req) => tools.approve(req.title, req.detail),
 		}),
@@ -212,10 +260,17 @@ function setup() {
 			describe: (t) => scheduler.describe(t),
 		},
 	});
-	agent = createAgent({ getConfig: () => config.get(), tools, memory });
+	agent = createAgent({
+		getConfig: runtimeConfig,
+		tools,
+		memory,
+		extraPrompt: () =>
+			skills.prompt() +
+			(app.isPackaged ? "" : `\n\nYour own source code is in ${app.getAppPath()}. When the user asks you to add an ability or improve yourself, start with klaus_source.`),
+	});
 	speech = createSpeech({
 		cacheDir: dataDir(),
-		getConfig: () => config.get(),
+		getConfig: runtimeConfig,
 		onStatus: (s) => broadcast("speech:status", s),
 	});
 
@@ -287,12 +342,17 @@ function setup() {
 		}
 	});
 
-	ipcMain.handle("config:get", () => config.get());
+	ipcMain.handle("config:get", () => publicConfig());
 	ipcMain.handle("config:set", (_e, patch) => {
-		const next = config.set(patch || {});
+		const { apiKey, clearApiKey, ...rest } = patch || {};
+		if (clearApiKey) rest.apiKeyEnc = "";
+		else if (apiKey) rest.apiKeyEnc = encryptKey(String(apiKey).trim());
+		config.set(rest);
+		const next = publicConfig();
 		broadcast("config:changed", next);
 		return next;
 	});
+	ipcMain.handle("skills:list", () => skills.list());
 	ipcMain.handle("models:list", async () => {
 		try {
 			return { ok: true, models: await listModels(config.get().ollamaUrl) };
@@ -360,4 +420,5 @@ app.on("will-quit", () => {
 	tools?.dispose();
 	scheduler?.stop();
 	mt5?.stop();
+	coding?.stopAll();
 });

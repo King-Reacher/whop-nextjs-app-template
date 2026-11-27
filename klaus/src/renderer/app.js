@@ -453,6 +453,11 @@ function greetingTime() {
 }
 
 async function refreshBrain() {
+	if (config.provider === "openai") {
+		const ready = config.apiModel && config.apiBaseUrl && config.hasApiKey;
+		setChip("chip-brain", ready ? "ok" : "warn", ready ? config.apiModel : "API not set up");
+		return { ok: true, models: [] };
+	}
 	const r = await api.listModels();
 	if (!r.ok) {
 		setChip("chip-brain", "bad", "Ollama offline");
@@ -485,7 +490,33 @@ async function fillSettings() {
 		if (el.type === "checkbox") el.checked = Boolean(config[el.name]);
 		else el.value = config[el.name];
 	}
+	$("api-key").value = "";
+	$("api-key").placeholder = config.hasApiKey ? "Saved. Paste a new key to replace it" : "Paste your key";
+	$("api-preset").value = "";
+	showBrainFields();
 }
+
+const PRESETS = {
+	gemini: ["https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"],
+	groq: ["https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"],
+	openrouter: ["https://openrouter.ai/api/v1", "qwen/qwen3-coder:free"],
+	anthropic: ["https://api.anthropic.com/v1", "claude-sonnet-5-5"],
+	openai: ["https://api.openai.com/v1", "gpt-5-mini"],
+};
+
+function showBrainFields() {
+	const online = $("provider-select").value === "openai";
+	$("api-fields").hidden = !online;
+	for (const el of document.querySelectorAll(".ollama-only")) el.hidden = online;
+}
+$("provider-select").addEventListener("change", showBrainFields);
+$("api-preset").addEventListener("change", (e) => {
+	const p = PRESETS[e.target.value];
+	if (!p) return;
+	const form = $("settings-form");
+	form.elements.apiBaseUrl.value = p[0];
+	form.elements.apiModel.value = p[1];
+});
 
 $("open-settings").addEventListener("click", async () => {
 	await fillSettings();
@@ -502,6 +533,7 @@ $("settings-form").addEventListener("submit", async (e) => {
 		patch[el.name] = el.type === "checkbox" ? el.checked : el.type === "range" || el.type === "number" ? Number(el.value) : el.value.trim();
 	}
 	if (!patch.wakeWord) patch.wakeWord = "klaus, niklaus";
+	if (!patch.apiKey) delete patch.apiKey;
 	const wasListening = config.alwaysListening;
 	config = await api.setConfig(patch);
 	$("settings-modal").hidden = true;

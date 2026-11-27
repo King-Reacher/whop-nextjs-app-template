@@ -301,6 +301,7 @@ const DEFINITIONS = [
 			properties: {
 				command: { type: "string", description: "The exact command to run" },
 				cwd: { type: "string", description: "Working folder, optional, defaults to the home folder" },
+				timeout_seconds: { type: "number", description: "How long to allow, default 120, up to 1800 for installs and builds" },
 			},
 			required: ["command"],
 		},
@@ -602,7 +603,9 @@ function createTools(deps = {}) {
 	const vision = deps.vision;
 	const releaseFocus = deps.releaseFocus || (async () => {});
 	const scheduler = deps.scheduler;
-	const trading = deps.trading;
+	const extensions = [deps.trading, ...(deps.extensions || [])].filter(Boolean);
+	const guardWrite = deps.guardWrite || (() => {});
+	const onBeginTask = deps.onBeginTask || (() => {});
 	const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
 	const timers = new Set();
 	let taskApproved = false;
@@ -660,12 +663,13 @@ function createTools(deps = {}) {
 	}
 
 	const handlers = {
-		async run_command({ command, cwd }) {
+		async run_command({ command, cwd, timeout_seconds }) {
 			if (!command) throw new Error("No command given");
 			const ok = await approve("Run this command?", command + (cwd ? `\n\nin ${cwd}` : ""));
 			if (!ok) return "The user declined to run this command. Ask what they want instead.";
-			const r = await runProcess(command, { cwd: cwd ? expandPath(cwd) : undefined, platform });
-			const out = [`exit code: ${r.code}${r.timedOut ? " (timed out after 60s)" : ""}`];
+			const limit = Math.max(10, Math.min(1800, Number(timeout_seconds) || 120));
+			const r = await runProcess(command, { cwd: cwd ? expandPath(cwd) : undefined, platform, timeoutMs: limit * 1000 });
+			const out = [`exit code: ${r.code}${r.timedOut ? ` (stopped after ${limit}s; use start_process for long-running things)` : ""}`];
 			if (r.stdout.trim()) out.push(`output:\n${truncate(r.stdout.trim(), 3500)}`);
 			if (r.stderr.trim()) out.push(`errors:\n${truncate(r.stderr.trim(), 1500)}`);
 			return out.join("\n");
@@ -756,6 +760,7 @@ function createTools(deps = {}) {
 		async write_file({ path: p, content, append }) {
 			const file = expandPath(p);
 			const verb = append ? "Append to" : fs.existsSync(file) ? "Overwrite" : "Create";
+			guardWrite(file);
 			const ok = await approve(`${verb} this file?`, `${file}\n\n${truncate(content, 400)}`);
 			if (!ok) return "The user declined this file change.";
 			fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1038,17 +1043,18 @@ function createTools(deps = {}) {
 		},
 	};
 
-	const allDefinitions = [...DEFINITIONS, ...(trading?.definitions || [])];
+	const allDefinitions = [...DEFINITIONS, ...extensions.flatMap((e) => e.definitions)];
 
 	return {
 		definitions: allDefinitions.map((d) => ({ type: "function", function: d })),
 		names: allDefinitions.map((d) => d.name),
 		beginTask() {
 			taskApproved = false;
+			onBeginTask();
 		},
 		approve,
 		async run(name, args) {
-			const handler = handlers[name] || trading?.handlers[name];
+			const handler = handlers[name] || extensions.find((e) => e.handlers[name])?.handlers[name];
 			if (!handler) return { ok: false, output: `Unknown tool: ${name}` };
 			try {
 				return { ok: true, output: String(await handler(args || {})) };
