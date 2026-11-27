@@ -150,3 +150,57 @@ test("focus_app and wait", async () => {
 	const w = await c.tools.run("wait", { seconds: 100 });
 	assert.equal(w.output, "Waited 15 seconds.");
 });
+
+test("scroll moves Klaus aside and scrolls", async () => {
+	const log = [];
+	const { createTools } = require("../src/main/tools");
+	const tools = createTools({
+		input: { scroll: async (d, n) => log.push(`scroll:${d}:${n}`) },
+		releaseFocus: async () => log.push("release"),
+	});
+	const r = await tools.run("scroll", { direction: "down", amount: 3 });
+	assert.equal(r.output, "Scrolled down.");
+	assert.deepEqual(log, ["release", "scroll:down:3"]);
+});
+
+test("download_file asks, streams to Downloads and names the file from the URL", async () => {
+	const os = require("node:os");
+	const fs = require("node:fs");
+	const path = require("node:path");
+	const { createTools } = require("../src/main/tools");
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "klaus-dl-"));
+	const asked = [];
+	const tools = createTools({
+		getConfig: () => ({}),
+		confirm: async (r) => {
+			asked.push(r.detail);
+			return true;
+		},
+		fetchImpl: async () => new Response("PDFDATA".repeat(1000), { headers: { "content-length": "7000" } }),
+	});
+	const r = await tools.run("download_file", { url: "https://example.com/files/My%20Report.pdf", folder: dir });
+	assert.ok(r.ok, r.output);
+	assert.equal(fs.readFileSync(path.join(dir, "My Report.pdf"), "utf8").length, 7000);
+	assert.match(asked[0], /My Report\.pdf/);
+	assert.equal(fs.existsSync(path.join(dir, "My Report.pdf.part")), false);
+});
+
+test("schedule tools add, list and cancel", async () => {
+	const os = require("node:os");
+	const fs = require("node:fs");
+	const path = require("node:path");
+	const { createTools } = require("../src/main/tools");
+	const { createScheduler } = require("../src/main/scheduler");
+	const scheduler = createScheduler({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "klaus-s-")), run: async () => {} });
+	const tools = createTools({ scheduler });
+	let r = await tools.run("schedule_task", { instruction: "Read me the naira rate", when: "every weekday at 7am" });
+	assert.match(r.output, /Scheduled: #1 "Read me the naira rate" \(every weekday at 07:00\)/);
+	r = await tools.run("schedule_task", { instruction: "x", when: "sometime" });
+	assert.equal(r.ok, false);
+	r = await tools.run("list_scheduled_tasks", {});
+	assert.match(r.output, /naira/);
+	r = await tools.run("cancel_scheduled_task", { which: "1" });
+	assert.match(r.output, /Cancelled #1/);
+	r = await tools.run("list_scheduled_tasks", {});
+	assert.equal(r.output, "No scheduled tasks.");
+});

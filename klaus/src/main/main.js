@@ -19,6 +19,7 @@ const { createAgent, listModels } = require("./agent");
 const { createSpeech, matchWakeWord } = require("./speech");
 const { createInput } = require("./input");
 const { askVision } = require("./vision");
+const { createScheduler } = require("./scheduler");
 
 const RENDERER = path.join(__dirname, "..", "renderer", "index.html");
 const PRELOAD = path.join(__dirname, "preload.js");
@@ -39,6 +40,7 @@ let memory;
 let tools;
 let agent;
 let speech;
+let scheduler;
 
 function windows() {
 	return [hudWindow, compactWindow].filter((w) => w && !w.isDestroyed());
@@ -193,6 +195,12 @@ function setup() {
 		releaseFocus,
 		screen: { capture: captureScreen, toScreenPoint },
 		vision: (prompt, imageBase64) => askVision({ config: config.get(), prompt, imageBase64 }),
+		scheduler: {
+			add: (...a) => scheduler.add(...a),
+			remove: (...a) => scheduler.remove(...a),
+			list: () => scheduler.list(),
+			describe: (t) => scheduler.describe(t),
+		},
 	});
 	agent = createAgent({ getConfig: () => config.get(), tools, memory });
 	speech = createSpeech({
@@ -206,26 +214,38 @@ function setup() {
 	});
 	session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "media");
 
-	ipcMain.handle("agent:ask", async (_e, text) => {
-		const prompt = String(text || "").trim();
-		if (!prompt) return "";
-		if (agent.isBusy()) return "I'm still working on the last request.";
-		broadcast("agent:event", { type: "user", text: prompt });
+	async function runRequest(prompt, { scheduled = false } = {}) {
+		broadcast("agent:event", { type: "user", text: prompt, scheduled });
 		currentAbort = new AbortController();
 		releasedDuringTask = false;
 		try {
-			const answer = await agent.ask(prompt, {
+			const answer = await agent.ask(scheduled ? `(Scheduled task you set up earlier, do it now) ${prompt}` : prompt, {
 				signal: currentAbort.signal,
 				onEvent: (ev) => broadcast("agent:event", ev),
+				historyText: prompt,
 			});
 			const anyVisible = windows().some((w) => w.isVisible() && !w.isMinimized());
-			if (releasedDuringTask && !anyVisible && Notification.isSupported()) {
-				new Notification({ title: "Klaus", body: answer.slice(0, 240) }).show();
+			if ((scheduled || (releasedDuringTask && !anyVisible)) && Notification.isSupported()) {
+				new Notification({ title: scheduled ? `Klaus: ${prompt.slice(0, 60)}` : "Klaus", body: answer.slice(0, 240) }).show();
 			}
 			return answer;
 		} finally {
 			currentAbort = null;
 		}
+	}
+
+	scheduler = createScheduler({
+		dir: dataDir(),
+		isBusy: () => agent.isBusy(),
+		run: (task) => runRequest(task.instruction, { scheduled: true }),
+	});
+	scheduler.start();
+
+	ipcMain.handle("agent:ask", async (_e, text) => {
+		const prompt = String(text || "").trim();
+		if (!prompt) return "";
+		if (agent.isBusy()) return "I'm still working on the last request.";
+		return runRequest(prompt);
 	});
 	ipcMain.handle("agent:stop", () => {
 		currentAbort?.abort();
@@ -328,4 +348,5 @@ app.on("window-all-closed", () => {
 app.on("will-quit", () => {
 	globalShortcut.unregisterAll();
 	tools?.dispose();
+	scheduler?.stop();
 });

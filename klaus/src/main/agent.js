@@ -1,6 +1,6 @@
 const os = require("node:os");
 
-const MAX_STEPS = 16;
+const DEFAULT_MAX_STEPS = 30;
 
 function platformName(p = process.platform) {
 	return p === "win32" ? "Windows" : p === "darwin" ? "macOS" : "Linux";
@@ -14,6 +14,7 @@ function buildSystemPrompt(config, facts, platform = process.platform) {
 Personality: calm, sharp and loyal, with a light British butler wit. Call the user "${config.userName}" now and then, or "sir" sparingly.
 
 How to work:
+- You can do anything a person sitting at this laptop could do. If no specific tool fits, combine run_command, the keyboard and mouse tools, and read_screen. Try before ever saying you can't.
 - You can act on the laptop with your tools. When a request needs real information or an action, use a tool. Never pretend you did something or invent results.
 - For several steps, do them one after another, checking each result before the next.
 - Use web_search for anything current (news, prices, scores, weather) and read_webpage to read a result.
@@ -29,6 +30,8 @@ Controlling the computer like a person:
 - To see what is on screen, read a page, or answer a question about it: read_screen. Check the screen before clicking when unsure.
 - Shortcuts use press_keys, with "mod" for the main modifier (${platform === "darwin" ? "Cmd on this Mac" : "Ctrl on this computer"}).
 - Never type passwords, card numbers or one-time codes, and never send messages, emails or payments the user did not clearly ask for.
+- For anything later or repeating ("every morning", "in an hour", "at 7pm"), use schedule_task with the full request as the instruction.
+- Install software with ${platform === "win32" ? "winget" : platform === "darwin" ? "brew" : "the system package manager"} through run_command when the user asks for an app that is not installed.
 
 Replies are usually spoken aloud: keep them short and natural, one to three sentences, unless the user asks for detail, code or a list. No markdown tables.
 
@@ -183,7 +186,7 @@ function createAgent({ getConfig, tools, memory, fetchImpl = globalThis.fetch, p
 		return { content, toolCalls };
 	}
 
-	async function ask(text, { onEvent = () => {}, signal } = {}) {
+	async function ask(text, { onEvent = () => {}, signal, historyText } = {}) {
 		if (busy) throw new Error("Klaus is still working on the last request");
 		busy = true;
 		const config = getConfig();
@@ -200,7 +203,8 @@ function createAgent({ getConfig, tools, memory, fetchImpl = globalThis.fetch, p
 		];
 		try {
 			emit({ type: "thinking" });
-			for (let step = 0; step < MAX_STEPS; step++) {
+			const maxSteps = Number(config.maxSteps) || DEFAULT_MAX_STEPS;
+			for (let step = 0; step < maxSteps; step++) {
 				const { content, toolCalls } = await chatOnce(config, messages, emit, signal);
 				let calls = toolCalls;
 				if (!calls.length) {
@@ -209,7 +213,7 @@ function createAgent({ getConfig, tools, memory, fetchImpl = globalThis.fetch, p
 				}
 				if (!calls.length) {
 					const answer = stripThink(content) || "Done.";
-					if (memory) memory.addTurn(text, answer);
+					if (memory) memory.addTurn(historyText || text, answer);
 					emit({ type: "done", text: answer });
 					return answer;
 				}

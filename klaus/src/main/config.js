@@ -15,6 +15,7 @@ const DEFAULTS = {
 	speechRate: 1,
 	autoApprove: false,
 	confirmInput: true,
+	maxSteps: 30,
 	visionModel: "qwen2.5vl:3b",
 };
 

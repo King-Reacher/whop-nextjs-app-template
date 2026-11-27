@@ -84,7 +84,8 @@ function scrollDown() {
 function addMessage(role, text, extraClass = "") {
 	const wrap = document.createElement("div");
 	wrap.className = `msg ${role === "user" ? "user" : "bot"} ${extraClass}`;
-	wrap.innerHTML = `<div class="who">${role === "user" ? escapeHtml(config.userName || "You") : "Klaus"}</div><div class="tools"></div><div class="body"></div>`;
+	const who = extraClass === "scheduled" ? "Scheduled task" : role === "user" ? escapeHtml(config.userName || "You") : "Klaus";
+	wrap.innerHTML = `<div class="who">${who}</div><div class="tools"></div><div class="body"></div>`;
 	const body = wrap.querySelector(".body");
 	if (text) body.innerHTML = renderMarkdown(text);
 	els.messages.appendChild(wrap);
@@ -144,7 +145,10 @@ function capitalise(s) {
 
 api.onEvent((ev) => {
 	if (ev.type === "user") {
-		addMessage("user", ev.text);
+		if (ev.scheduled) {
+			addMessage("user", ev.text, "scheduled");
+			if (mode === "hud") askedHere = true;
+		} else addMessage("user", ev.text);
 		current = addMessage("bot", "");
 		current.body.innerHTML = typingDots();
 		setBusy(true);

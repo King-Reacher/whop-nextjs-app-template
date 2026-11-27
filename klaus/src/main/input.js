@@ -228,6 +228,24 @@ for (let i = 0; i < ${double ? 2 : 1}; i++) {
 		await linux(["mousemove", String(X), String(Y), "click", ...(double ? ["--repeat", "2"] : []), right ? "3" : "1"]);
 	}
 
+	async function scroll(direction = "down", amount = 5) {
+		const dir = String(direction).toLowerCase();
+		if (!["up", "down", "left", "right"].includes(dir)) throw new Error("Direction must be up, down, left or right");
+		const n = Math.max(1, Math.min(50, Math.round(Number(amount) || 5)));
+		if (platform === "win32") {
+			const horizontal = dir === "left" || dir === "right";
+			const sign = dir === "up" || dir === "right" ? 1 : -1;
+			await ps(`${WIN_TYPES}\n[KlausInput]::mouse_event(${horizontal ? 0x1000 : 0x0800}, 0, 0, ${sign * 120 * n}, [UIntPtr]::Zero)`);
+		} else if (platform === "darwin") {
+			const code = { up: 126, down: 125, left: 123, right: 124 }[dir];
+			await osa(`tell application "System Events"\nrepeat ${n * 3} times\nkey code ${code}\nend repeat\nend tell`);
+		} else {
+			const button = { up: "4", down: "5", left: "6", right: "7" }[dir];
+			await linux(["click", "--repeat", String(n), "--delay", "30", button]);
+		}
+		return `${dir} ${n}`;
+	}
+
 	async function focusApp(name) {
 		const n = String(name || "").trim();
 		if (!n) throw new Error("No app name given");
@@ -257,7 +275,7 @@ $p.MainWindowTitle`);
 		return n;
 	}
 
-	return { typeText, pressKeys, click, focusApp };
+	return { typeText, pressKeys, click, scroll, focusApp };
 }
 
 module.exports = { createInput, parseCombo, windowsKeysScript, macKeysScript, xKey, winVk };

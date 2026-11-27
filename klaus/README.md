@@ -26,6 +26,10 @@ Works on Windows, macOS and Linux.
 | Work with highlighted text | Highlight something, then: "Answer this", "Reply to this", "Summarise this", "Read this out" |
 | Click things | "Click the Send button", "Click the search box" (experimental) |
 | Switch apps | "Go to Chrome", "Switch to Word" |
+| Scroll | "Scroll down", "Scroll to the top" |
+| Download files | "Download this PDF to my Desktop" |
+| Do things later or on a schedule | "Every weekday at 7am, read me the naira and gold news", "In an hour, open my trading chart", "Every 2 hours, check my disk space" |
+| Install software | "Install VLC" |
 
 Klaus always asks before it runs a command, changes a file, types, presses keys or clicks. Approve one step, or press **Allow for this task** to approve every step of that request at once. You can turn off the question for typing and clicking in settings.
 

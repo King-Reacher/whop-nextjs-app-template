@@ -100,3 +100,16 @@ test("parsePoint reads the shapes vision models answer in", () => {
 	assert.equal(parsePoint("I can't see it", 1280, 720), null);
 	assert.equal(parsePoint('{"x": 5000, "y": 5000}', 1280, 720), null);
 });
+
+test("scroll uses the mouse wheel on Windows and Linux and arrow keys on macOS", async () => {
+	const win = recorder();
+	await createInput({ platform: "win32", exec: win.exec }).scroll("down", 3);
+	assert.match(win.calls[0].args.at(-1), /mouse_event\(2048, 0, 0, -360/);
+	const lin = recorder();
+	await createInput({ platform: "linux", exec: lin.exec }).scroll("up", 4);
+	assert.deepEqual(lin.calls[0].args, ["click", "--repeat", "4", "--delay", "30", "4"]);
+	const mac = recorder();
+	await createInput({ platform: "darwin", exec: mac.exec }).scroll("down", 2);
+	assert.match(mac.calls[0].args[1], /repeat 6 times\nkey code 125/);
+	await assert.rejects(createInput({ platform: "linux", exec: lin.exec }).scroll("sideways"));
+});

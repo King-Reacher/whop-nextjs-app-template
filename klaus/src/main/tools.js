@@ -417,6 +417,58 @@ const DEFINITIONS = [
 		},
 	},
 	{
+		name: "scroll",
+		description: "Scroll the page or document in the app in front.",
+		parameters: {
+			type: "object",
+			properties: {
+				direction: { type: "string", enum: ["up", "down", "left", "right"] },
+				amount: { type: "number", description: "How far, 1 to 50, default 5" },
+			},
+			required: ["direction"],
+		},
+	},
+	{
+		name: "download_file",
+		description: "Download a file from a web address to the laptop, by default into the Downloads folder.",
+		parameters: {
+			type: "object",
+			properties: {
+				url: { type: "string" },
+				folder: { type: "string", description: "Where to save it, default ~/Downloads" },
+				filename: { type: "string", description: "Name to save it as, optional" },
+			},
+			required: ["url"],
+		},
+	},
+	{
+		name: "schedule_task",
+		description:
+			"Do something later or on a repeating schedule. The instruction is carried out by you at that time, exactly as if the user said it then. Examples of when: 'in 20 minutes', 'at 7pm', 'tomorrow at 9', 'every day at 8:00', 'every weekday at 7am', 'every monday at 10', 'every 2 hours'.",
+		parameters: {
+			type: "object",
+			properties: {
+				instruction: { type: "string", description: "What to do, as a full request, e.g. 'Read me the top 3 headlines about the naira'" },
+				when: { type: "string" },
+			},
+			required: ["instruction", "when"],
+		},
+	},
+	{
+		name: "list_scheduled_tasks",
+		description: "List the tasks scheduled for later.",
+		parameters: { type: "object", properties: {} },
+	},
+	{
+		name: "cancel_scheduled_task",
+		description: "Cancel a scheduled task by its number or words from it.",
+		parameters: {
+			type: "object",
+			properties: { which: { type: "string" } },
+			required: ["which"],
+		},
+	},
+	{
 		name: "focus_app",
 		description: "Bring an app that is already open to the front, by app name or window title, e.g. 'Chrome', 'WhatsApp', 'Word'.",
 		parameters: {
@@ -467,6 +519,7 @@ function createTools(deps = {}) {
 	const screen = deps.screen;
 	const vision = deps.vision;
 	const releaseFocus = deps.releaseFocus || (async () => {});
+	const scheduler = deps.scheduler;
 	const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
 	const timers = new Set();
 	let taskApproved = false;
@@ -748,6 +801,69 @@ function createTools(deps = {}) {
 			}
 			await kb.click(point.x, point.y, { button: button === "right" ? "right" : "left", double: Boolean(double) });
 			return `${double ? "Double-clicked" : "Clicked"} ${desc} at (${Math.round(point.x)}, ${Math.round(point.y)}).`;
+		},
+
+		async scroll({ direction, amount }) {
+			const kb = needInput();
+			if (!kb.scroll) throw new Error("Scrolling is not available");
+			await releaseFocus();
+			await kb.scroll(direction || "down", amount || 5);
+			return `Scrolled ${direction || "down"}.`;
+		},
+
+		async download_file({ url, folder, filename }) {
+			const u = /^https?:\/\//i.test(url || "") ? url : `https://${url}`;
+			const dir = expandPath(folder || "~/Downloads");
+			let name = String(filename || "").trim();
+			if (!name) {
+				try {
+					name = decodeURIComponent(new URL(u).pathname.split("/").filter(Boolean).pop() || "");
+				} catch {}
+			}
+			name = (name || `download-${Date.now()}`).replace(/[\\/:*?"<>|]/g, "_");
+			const target = path.join(dir, name);
+			const ok = await approve("Download this file?", `${u}\n\nto ${target}`);
+			if (!ok) return "The user declined the download.";
+			const res = await fetchImpl(u, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(30 * 60000) });
+			if (!res.ok || !res.body) throw new Error(`Download failed: HTTP ${res.status}`);
+			const max = 4 * 1024 ** 3;
+			const declared = Number(res.headers.get("content-length") || 0);
+			if (declared > max) throw new Error(`That file is ${formatBytes(declared)}, too large to download this way`);
+			fs.mkdirSync(dir, { recursive: true });
+			const out = fs.createWriteStream(`${target}.part`);
+			let size = 0;
+			try {
+				for await (const chunk of res.body) {
+					size += chunk.length;
+					if (size > max) throw new Error("The file is too large");
+					if (!out.write(chunk)) await new Promise((r) => out.once("drain", r));
+				}
+				await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+				fs.renameSync(`${target}.part`, target);
+			} catch (err) {
+				out.destroy();
+				fs.rmSync(`${target}.part`, { force: true });
+				throw err;
+			}
+			return `Downloaded ${formatBytes(size)} to ${target}`;
+		},
+
+		async schedule_task({ instruction, when }) {
+			if (!scheduler) throw new Error("Scheduling is not available");
+			const task = scheduler.add(instruction, when);
+			return `Scheduled: ${scheduler.describe(task)}`;
+		},
+
+		async list_scheduled_tasks() {
+			if (!scheduler) throw new Error("Scheduling is not available");
+			const list = scheduler.list();
+			return list.length ? list.map(scheduler.describe).join("\n") : "No scheduled tasks.";
+		},
+
+		async cancel_scheduled_task({ which }) {
+			if (!scheduler) throw new Error("Scheduling is not available");
+			const gone = scheduler.remove(which);
+			return gone ? `Cancelled #${gone.id} "${gone.instruction}".` : "I couldn't find that scheduled task.";
 		},
 
 		async focus_app({ name }) {

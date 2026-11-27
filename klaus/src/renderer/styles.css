@@ -229,6 +229,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 .msg.user { align-self: flex-end; align-items: flex-end; }
 .msg.user .body { background: linear-gradient(135deg, rgba(56, 217, 255, 0.2), rgba(56, 140, 255, 0.14)); border: 1px solid var(--line-strong); border-bottom-right-radius: 4px; }
 .msg.bot { align-self: flex-start; }
+.msg.user.scheduled .body { background: rgba(255, 181, 71, 0.12); border-color: rgba(255, 181, 71, 0.4); }
+.msg.user.scheduled .who { color: var(--amber); }
 .msg.bot .body { background: rgba(10, 24, 42, 0.9); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
 .msg.bot.error .body { border-color: rgba(255, 84, 112, 0.4); color: #ffc2cc; }
 .msg .body code { font-family: var(--mono); font-size: 12px; background: rgba(56, 217, 255, 0.1); padding: 1px 5px; border-radius: 4px; }
