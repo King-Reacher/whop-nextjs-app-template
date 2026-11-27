@@ -241,6 +241,56 @@ function walkSearch(root, query, { maxResults = 30, maxVisited = 20000, maxDepth
 	return results;
 }
 
+// TradingView script pages carry the Pine source inside a JSON string, or as page text for some layouts.
+function extractPine(html) {
+	const s = String(html);
+	const markers = ["//@version=", "\\/\\/@version="];
+	for (const marker of markers) {
+		const at = s.indexOf(marker);
+		if (at < 0) continue;
+		let q = at - 1;
+		while (q >= 0 && at - q < 200 && s[q] !== '"') q--;
+		if (q >= 0 && s[q] === '"') {
+			const m = /"((?:[^"\\]|\\.)*)"/y;
+			m.lastIndex = q;
+			const hit = m.exec(s);
+			if (hit) {
+				try {
+					const decoded = JSON.parse(`"${hit[1]}"`);
+					if (decoded.includes("@version=")) return decoded.slice(decoded.indexOf("//@version=")).trim();
+				} catch {}
+			}
+		}
+		const text = htmlToText(s.slice(at));
+		const end = text.search(/\n\s*\n\s*\n/);
+		return (end > 0 ? text.slice(0, end) : text.slice(0, 12000)).trim();
+	}
+	return null;
+}
+
+function parseWingetSearch(out) {
+	const lines = String(out).replace(/\r/g, "").split("\n");
+	const header = lines.findIndex((l) => /\bName\b/.test(l) && /\bId\b/.test(l));
+	if (header < 0) return [];
+	const h = lines[header];
+	const idCol = h.indexOf("Id");
+	const verCol = h.indexOf("Version");
+	const rest = lines.slice(header + 1).filter((l) => l.trim() && !/^-+$/.test(l.trim()));
+	// Ids can run past their column, so read whole tokens from where the column starts.
+	return rest
+		.map((l) => {
+			const tokens = l.slice(idCol).trim().split(/\s+/);
+			const id = tokens[0] || "";
+			return {
+				name: l.slice(0, idCol).trim(),
+				id,
+				version: tokens[1] || "",
+				truncated: /\u2026|\.\.\.$/.test(id) || /\u2026/.test(l.slice(0, idCol)),
+			};
+		})
+		.filter((r) => r.id && r.name);
+}
+
 const DEFINITIONS = [
 	{
 		name: "run_command",
@@ -415,6 +465,38 @@ const DEFINITIONS = [
 				double: { type: "boolean", description: "Double-click" },
 			},
 		},
+	},
+	{
+		name: "open_tradingview",
+		description: "Open a TradingView chart for a symbol and timeframe in the browser, e.g. symbol 'OANDA:XAUUSD' or 'EURUSD', interval 'H1'. Then use read_screen to read prices or indicator values from it.",
+		parameters: {
+			type: "object",
+			properties: {
+				symbol: { type: "string" },
+				interval: { type: "string", enum: ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"] },
+			},
+			required: ["symbol"],
+		},
+	},
+	{
+		name: "get_pine_source",
+		description: "Get the Pine Script source code of a public TradingView indicator or strategy from its page (tradingview.com/script/...), so you can explain it or translate it.",
+		parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+	},
+	{
+		name: "save_pine_script",
+		description:
+			"Save a Pine Script you wrote for the user to their Documents/Klaus/Pine folder and copy it to the clipboard, ready to paste into TradingView's Pine Editor.",
+		parameters: {
+			type: "object",
+			properties: { name: { type: "string" }, code: { type: "string", description: "Full Pine Script, starting with //@version=6" } },
+			required: ["name", "code"],
+		},
+	},
+	{
+		name: "install_app",
+		description: "Find and install an app the user needs (winget on Windows, Homebrew on Mac, apt or snap on Linux). The user approves the exact app first.",
+		parameters: { type: "object", properties: { name: { type: "string", description: "App name, e.g. 'TradingView', 'VLC', 'Python 3'" } }, required: ["name"] },
 	},
 	{
 		name: "scroll",
@@ -592,6 +674,8 @@ function createTools(deps = {}) {
 		async open({ target }) {
 			const t = String(target || "").trim();
 			if (!t) throw new Error("Nothing to open");
+			const ok = await approve("Open this?", t, "input");
+			if (!ok) return "The user declined opening it.";
 			if (looksLikeUrl(t)) {
 				const url = /^https?:\/\//i.test(t) ? t : `https://${t}`;
 				await opener.openExternal(url);
@@ -804,6 +888,70 @@ function createTools(deps = {}) {
 			return `${double ? "Double-clicked" : "Clicked"} ${desc} at (${Math.round(point.x)}, ${Math.round(point.y)}).`;
 		},
 
+		async open_tradingview({ symbol, interval }) {
+			const tf = { M1: "1", M5: "5", M15: "15", M30: "30", H1: "60", H4: "240", D1: "D", W1: "W" }[String(interval || "H1").toUpperCase()] || String(interval || "60");
+			const sym = String(symbol || "XAUUSD").trim().toUpperCase();
+			const url = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(tf)}`;
+			const ok = await approve("Open TradingView?", `${sym} chart, ${interval || "H1"}\n${url}`, "input");
+			if (!ok) return "The user declined opening TradingView.";
+			await opener.openExternal(url);
+			await sleep(4000);
+			return `Opened the ${sym} chart on TradingView. Use read_screen to read it once it has loaded.`;
+		},
+
+		async get_pine_source({ url }) {
+			const u = /^https?:\/\//i.test(url || "") ? url : `https://${url}`;
+			const { text } = await getText(u);
+			const code = extractPine(text);
+			if (!code) {
+				return "I couldn't find the source on that page. It may be a protected or invite-only script, which TradingView doesn't show. If you can see the code in the Pine Editor, select it all and I'll read the selection.";
+			}
+			return truncate(code, 12000);
+		},
+
+		async save_pine_script({ name, code }) {
+			const src = String(code || "");
+			if (!/\/\/@version=\d/.test(src)) throw new Error("Pine Script should start with a //@version= line");
+			const safe = (String(name || "klaus-indicator").trim() || "klaus-indicator").replace(/[\\/:*?"<>|]/g, "_");
+			const dir = path.join(os.homedir(), "Documents", "Klaus", "Pine");
+			fs.mkdirSync(dir, { recursive: true });
+			const file = path.join(dir, `${safe}.pine`);
+			fs.writeFileSync(file, src);
+			if (clipboard) clipboard.writeText(src);
+			return `Saved to ${file}${clipboard ? " and copied to the clipboard. In TradingView: open the Pine Editor, select all, paste (mod+v), then click Add to chart (or press mod+enter)" : ""}.`;
+		},
+
+		async install_app({ name }) {
+			const n = String(name || "").trim();
+			if (!n) throw new Error("Which app?");
+			if (platform === "win32") {
+				const search = await runProcess(`winget search --name ${psQuote(n)} --accept-source-agreements --disable-interactivity`, { platform, timeoutMs: 60000 });
+				const found = parseWingetSearch(search.stdout);
+				if (!found.length) return `winget found no app called "${n}". Try another name, or search the web for its official download page.`;
+				const pick = found.find((f) => !f.truncated) || found[0];
+				const others = found.filter((f) => f !== pick).slice(0, 3).map((f) => `${f.name} (${f.id})`).join(", ");
+				const target = pick.truncated ? `--name ${psQuote(pick.name.replace(/\u2026$/, ""))}` : `--id ${psQuote(pick.id)}`;
+				const ok = await approve("Install this app?", `${pick.name}\nwinget id: ${pick.id}${pick.version ? `, version ${pick.version}` : ""}${others ? `\n\nOther matches: ${others}` : ""}`);
+				if (!ok) return `The user declined installing ${pick.name}.${others ? ` Other matches were: ${others}.` : ""}`;
+				const r = await runProcess(
+					`winget install -e ${target} --accept-package-agreements --accept-source-agreements --disable-interactivity`,
+					{ platform, timeoutMs: 20 * 60000 },
+				);
+				const tail = truncate((r.stdout + r.stderr).trim().split("\n").slice(-6).join("\n"), 800);
+				return r.code === 0 ? `Installed ${pick.name}.\n${tail}` : `Installing ${pick.name} failed (code ${r.code}).\n${tail}`;
+			}
+			const q = `'${n.replace(/'/g, "'\\''")}'`;
+			const cmd = platform === "darwin" ? `brew install --cask ${q} || brew install ${q}` : `pkexec apt-get install -y ${q} || snap install ${q}`;
+			const ok = await approve("Install this app?", `${n}\n\n${cmd}`);
+			if (!ok) return `The user declined installing ${n}.`;
+			const r = await runProcess(cmd, { platform, timeoutMs: 20 * 60000 });
+			if (r.code !== 0 && platform === "darwin" && /command not found: brew|brew: command not found/.test(r.stderr)) {
+				return "Homebrew isn't installed. Get it from brew.sh, or download the app from its official website.";
+			}
+			const tail = truncate((r.stdout + r.stderr).trim().split("\n").slice(-6).join("\n"), 800);
+			return r.code === 0 ? `Installed ${n}.\n${tail}` : `Installing ${n} failed (code ${r.code}).\n${tail}`;
+		},
+
 		async scroll({ direction, amount }) {
 			const kb = needInput();
 			if (!kb.scroll) throw new Error("Scrolling is not available");
@@ -898,6 +1046,7 @@ function createTools(deps = {}) {
 		beginTask() {
 			taskApproved = false;
 		},
+		approve,
 		async run(name, args) {
 			const handler = handlers[name] || trading?.handlers[name];
 			if (!handler) return { ok: false, output: `Unknown tool: ${name}` };
@@ -914,4 +1063,4 @@ function createTools(deps = {}) {
 	};
 }
 
-module.exports = { createTools, calculate, expandPath, htmlToText, parseDuckDuckGo, looksLikeUrl, runProcess };
+module.exports = { extractPine, parseWingetSearch, createTools, calculate, expandPath, htmlToText, parseDuckDuckGo, looksLikeUrl, runProcess };

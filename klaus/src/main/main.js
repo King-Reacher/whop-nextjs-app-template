@@ -203,6 +203,7 @@ function setup() {
 			mt5,
 			getConfig: () => config.get(),
 			confirmTrade: async (req) => (await askConfirm(req)) === true,
+			confirmCode: (req) => tools.approve(req.title, req.detail),
 		}),
 		scheduler: {
 			add: (...a) => scheduler.add(...a),

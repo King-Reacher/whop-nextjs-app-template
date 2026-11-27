@@ -85,7 +85,12 @@ test("run_command runs approved commands and reports output", async () => {
 
 test("open sends URLs and paths to the system opener", async () => {
 	const opened = [];
+	const asked = [];
 	const tools = createTools({
+		confirm: async (r) => {
+			asked.push(r.detail);
+			return true;
+		},
 		opener: {
 			openExternal: async (u) => opened.push(u),
 			openPath: async (p) => {
@@ -97,6 +102,11 @@ test("open sends URLs and paths to the system opener", async () => {
 	await tools.run("open", { target: "youtube.com" });
 	await tools.run("open", { target: os.tmpdir() });
 	assert.deepEqual(opened, ["https://youtube.com", os.tmpdir()]);
+	assert.deepEqual(asked, ["youtube.com", os.tmpdir()]);
+	const denied = createTools({ confirm: async () => false, opener: { openExternal: async (u) => opened.push(u) } });
+	const r = await denied.run("open", { target: "spotify.com" });
+	assert.match(r.output, /declined/);
+	assert.equal(opened.length, 2);
 	assert.ok(looksLikeUrl("www.google.com"));
 	assert.ok(!looksLikeUrl("Spotify"));
 });

@@ -81,6 +81,20 @@ Klaus can read your MT5 account, analyse the market, brainstorm ideas with you, 
 | Review | "How did I do this week?" |
 | Watch the market | "Every weekday at 8am, analyse gold and tell me if there's a setup" |
 
+TradingView indicators:
+
+| Ask it to... | Example |
+| --- | --- |
+| Explain an indicator | "Explain this indicator" (with its Pine code highlighted), or give it the tradingview.com/script link |
+| Apply it to real prices | "Run this indicator on gold H1 and tell me the last signal" |
+| Use standard indicators | "What's the MACD on EURUSD H4?", "Is SuperTrend bullish on gold?" |
+| Look at a chart | "Open gold on TradingView, 15 minutes, and tell me what you see" |
+| Write a new indicator | "Write me a Pine Script that marks the London session high and low" |
+
+Klaus has a built-in indicator library that works like Pine Script's (EMA, SMA, RMA, RSI, MACD, Bollinger Bands, Stochastic, ATR, VWAP, SuperTrend, crossovers and more). It translates custom Pine indicators to JavaScript and runs them on real MT5 candles. You see and approve the code first. It runs in a sealed sandbox that can only calculate on prices, with no access to your files or system, and is stopped after 3 seconds. Pine Scripts it writes are saved in `Documents/Klaus/Pine` and copied, ready to paste into TradingView's Pine Editor.
+
+If Klaus needs an app it doesn't have, it finds it and asks you before installing it (winget on Windows, Homebrew on Mac). Opening apps and websites also asks you first. "Allow for this task" covers all the steps of one request.
+
 Setup (Windows):
 
 1. Install MetaTrader 5 from your broker, log in, and click the **Algo Trading** button so it turns green.
@@ -166,7 +180,9 @@ npm test   # unit and integration tests, no Ollama needed
 | `src/main/input.js` | Keyboard and mouse control for Windows, macOS and Linux |
 | `src/main/vision.js` | Screen reading and finding things to click, with the vision model |
 | `src/main/trading.js` | Trading tools, limits and approvals |
-| `src/main/analysis.js` | Indicators, levels, sessions and position sizing |
+| `src/main/analysis.js` | Market summary, levels, sessions and position sizing |
+| `src/main/ta.js` | Pine Script style indicator library |
+| `src/main/sandbox.js` | Sealed sandbox for running custom indicator code |
 | `src/main/mt5_bridge.py` | Python bridge to MetaTrader 5 |
 | `src/main/scheduler.js` | Scheduled and repeating tasks |
 | `src/main/speech.js` | Offline speech recognition (Whisper) and wake word |

@@ -1,4 +1,26 @@
 const { summarise, positionSize, roundDownToStep } = require("./analysis");
+const ta = require("./ta");
+const { runIndicatorCode, describeResult } = require("./sandbox");
+
+const BUILT_IN = {
+	rsi: { params: { length: 14 }, run: (c, p) => ({ rsi: ta.rsi(c.close, p.length) }) },
+	macd: { params: { fast: 12, slow: 26, signal: 9 }, run: (c, p) => ta.macd(c.close, p.fast, p.slow, p.signal) },
+	bb: { params: { length: 20, mult: 2 }, run: (c, p) => ta.bb(c.close, p.length, p.mult) },
+	stoch: { params: { k: 14, smooth: 3, d: 3 }, run: (c, p) => ta.stoch(c, p.k, p.smooth, p.d) },
+	atr: { params: { length: 14 }, run: (c, p) => ({ atr: ta.atr(c, p.length) }) },
+	ema: { params: { length: 20 }, run: (c, p) => ({ ema: ta.ema(c.close, p.length) }) },
+	sma: { params: { length: 20 }, run: (c, p) => ({ sma: ta.sma(c.close, p.length) }) },
+	vwap: { params: {}, run: (c) => ({ vwap: ta.vwap(c) }) },
+	supertrend: { params: { factor: 3, atrLength: 10 }, run: (c, p) => ta.supertrend(c, p.factor, p.atrLength) },
+};
+
+function toColumns(candles) {
+	const c = {
+		time: candles.map((b) => b.time), open: candles.map((b) => b.open), high: candles.map((b) => b.high),
+		low: candles.map((b) => b.low), close: candles.map((b) => b.close), volume: candles.map((b) => b.volume || 0),
+	};
+	return c;
+}
 
 const ALIASES = {
 	gold: "XAUUSD", xau: "XAUUSD", silver: "XAGUSD", xag: "XAGUSD", bitcoin: "BTCUSD", btc: "BTCUSD", ethereum: "ETHUSD",
@@ -96,13 +118,43 @@ const DEFINITIONS = [
 		parameters: { type: "object", properties: { ticket: { type: "number" } }, required: ["ticket"] },
 	},
 	{
+		name: "indicator",
+		description:
+			"Calculate a standard TradingView indicator on real MT5 prices: rsi, macd, bb (Bollinger Bands), stoch, atr, ema, sma, vwap, supertrend. Optional params override defaults, e.g. {\"length\": 21}.",
+		parameters: {
+			type: "object",
+			properties: {
+				symbol: { type: "string" },
+				timeframe: { type: "string", enum: ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"] },
+				name: { type: "string", enum: ["rsi", "macd", "bb", "stoch", "atr", "ema", "sma", "vwap", "supertrend"] },
+				params: { type: "object" },
+			},
+			required: ["symbol", "timeframe", "name"],
+		},
+	},
+	{
+		name: "run_indicator",
+		description:
+			"Run a custom indicator, for example one translated from TradingView Pine Script, on real MT5 candles. Write the body of a JavaScript function. It gets c (arrays c.open, c.high, c.low, c.close, c.volume, c.time, c.hl2, c.hlc3, c.ohlc4) and ta (Pine-like: ta.sma, ta.ema, ta.rma, ta.wma, ta.rsi(src,len), ta.atr(c,len), ta.macd, ta.bb, ta.stoch(c,...), ta.vwap(c), ta.supertrend(c,factor,len), ta.highest, ta.lowest, ta.stdev, ta.change, ta.crossover(a,b), ta.crossunder(a,b), ta.zip(a,b,fn), ta.series(n,value)). Every series is an array as long as the candles, with null while warming up. Return an object of named series (numbers, or true/false for signals). Example: const f = ta.ema(c.close, 9), s = ta.ema(c.close, 21); return { fast: f, slow: s, buy: ta.crossover(f, s), sell: ta.crossunder(f, s) };",
+		parameters: {
+			type: "object",
+			properties: {
+				symbol: { type: "string" },
+				timeframe: { type: "string", enum: ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1"] },
+				code: { type: "string" },
+				bars: { type: "number", description: "How many candles of history, default 500" },
+			},
+			required: ["symbol", "timeframe", "code"],
+		},
+	},
+	{
 		name: "trade_history",
 		description: "Closed trades and total profit or loss over recent days.",
 		parameters: { type: "object", properties: { days: { type: "number", description: "Default 7" } } },
 	},
 ];
 
-function createTrading({ mt5, getConfig = () => ({}), confirmTrade, now = () => new Date() }) {
+function createTrading({ mt5, getConfig = () => ({}), confirmTrade, confirmCode = async () => false, now = () => new Date() }) {
 	const cfg = () => ({ tradeRiskPct: 1, tradeMaxRiskPct: 2, tradeMaxLot: 1, ...getConfig() });
 	const sym = (s) => ALIASES[String(s || "").trim().toLowerCase()] || String(s || "").trim();
 
@@ -312,6 +364,33 @@ function createTrading({ mt5, getConfig = () => ({}), confirmTrade, now = () => 
 			if (!approved) return "The user did not approve cancelling the order.";
 			await mt5.call("cancel", { ticket: Number(ticket) });
 			return `Cancelled order #${ticket}.`;
+		},
+
+		async indicator({ symbol, timeframe = "H1", name, params = {} }) {
+			const def = BUILT_IN[String(name || "").toLowerCase()];
+			if (!def) throw new Error(`Unknown indicator ${name}. Use run_indicator for custom ones.`);
+			const p = { ...def.params, ...(params && typeof params === "object" ? params : {}) };
+			const r = await mt5.call("candles", { symbol: sym(symbol), timeframe, count: 500 });
+			const result = def.run(toColumns(r.candles), p);
+			const shown = Object.entries(p).map(([k, v]) => `${k} ${v}`).join(", ");
+			return `${String(name).toUpperCase()}${shown ? ` (${shown})` : ""} on ${r.symbol} ${timeframe}, close ${fixed(r.candles.at(-1).close, r.digits)}:\n${describeResult(result, r.candles, { digits: r.digits + 1 })}`;
+		},
+
+		async run_indicator({ symbol, timeframe = "H1", code, bars = 500 }) {
+			if (!String(code || "").trim()) throw new Error("No indicator code given");
+			const approved = await confirmCode({
+				title: "Run this indicator code?",
+				detail: `On ${sym(symbol)} ${timeframe}. It only calculates on price data and cannot touch your files or system.\n\n${String(code).slice(0, 3000)}`,
+			});
+			if (!approved) return "The user did not approve running the indicator code.";
+			const r = await mt5.call("candles", { symbol: sym(symbol), timeframe, count: Math.max(50, Math.min(2000, Number(bars) || 500)) });
+			let result;
+			try {
+				result = runIndicatorCode(code, r.candles);
+			} catch (err) {
+				return `The indicator code failed: ${err.message}. Fix it and try again.`;
+			}
+			return `Custom indicator on ${r.symbol} ${timeframe} (${r.candles.length} candles, latest close ${fixed(r.candles.at(-1).close, r.digits)}):\n${describeResult(result, r.candles, { digits: r.digits + 1 })}`;
 		},
 
 		async trade_history({ days = 7 }) {
