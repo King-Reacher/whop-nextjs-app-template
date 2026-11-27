@@ -9,7 +9,7 @@ function platformName(p = process.platform) {
 function buildSystemPrompt(config, facts, platform = process.platform) {
 	const now = new Date();
 	const memories = facts.length ? facts.map((f, i) => `${i + 1}. ${f}`).join("\n") : "(nothing saved yet)";
-	return `You are Mixaze, ${config.userName}'s personal AI assistant, running locally on their ${platformName(platform)} laptop.
+	return `You are Klaus, ${config.userName}'s personal AI assistant, running locally on their ${platformName(platform)} laptop.
 
 Personality: calm, sharp and loyal, with a light British butler wit. Call the user "${config.userName}" now and then, or "sir" sparingly.
 
@@ -176,7 +176,7 @@ function createAgent({ getConfig, tools, memory, fetchImpl = globalThis.fetch, p
 	}
 
 	async function ask(text, { onEvent = () => {}, signal } = {}) {
-		if (busy) throw new Error("Mixaze is still working on the last request");
+		if (busy) throw new Error("Klaus is still working on the last request");
 		busy = true;
 		const config = getConfig();
 		const emit = (e) => {

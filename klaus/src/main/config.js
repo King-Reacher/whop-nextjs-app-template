@@ -8,7 +8,7 @@ const DEFAULTS = {
 	userName: "Divine",
 	profile:
 		"Software engineer at Microsystems Investment and Development Limited, building the mCASHPOINT fintech app. Also builds Telegram mini apps and forex trading tools. Based in Nigeria.",
-	wakeWord: "mixaze",
+	wakeWord: "klaus, niklaus",
 	alwaysListening: false,
 	speakReplies: true,
 	voiceName: "",

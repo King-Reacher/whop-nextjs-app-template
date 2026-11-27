@@ -79,16 +79,26 @@ function levenshtein(a, b) {
 
 const letters = (s) => s.toLowerCase().replace(/[^a-z]/g, "");
 
-// Whisper spells made-up names differently each time ("Mix Haze", "Mixase"), so match by edit distance
+// Whisper spells names differently each time ("Claus", "Nicklaus"), so match by edit distance
 // over one to three spoken words. Real words that sound close are only accepted as the first word.
 const OPENING_ALIASES = {
-	mixaze: ["mixes", "mixers", "mixys", "mixies", "maxis", "mixas"],
+	klaus: ["clause", "claws", "klaws", "clauss"],
+	niklaus: ["nicholas", "nicolas", "nikolaus", "nicklas", "niklas"],
 	jarvis: ["travis", "jervis", "service"],
 };
 
-function matchWakeWord(text, wakeWord = "mixaze") {
-	const target = letters(String(wakeWord || "mixaze"));
-	if (!target) return { woke: false, command: "" };
+function matchWakeWord(text, wakeWords = "klaus, niklaus") {
+	const names = String(wakeWords || "klaus").split(/[,/|]/).map(letters).filter(Boolean);
+	// Longer names first, so "Niklaus" is not cut short by a "Klaus" match inside it.
+	names.sort((a, b) => b.length - a.length);
+	for (const name of names) {
+		const hit = matchOne(text, name);
+		if (hit.woke) return hit;
+	}
+	return { woke: false, command: "" };
+}
+
+function matchOne(text, target) {
 	const tolerance = target.length >= 6 ? 2 : target.length >= 4 ? 1 : 0;
 	const tokens = [...String(text).matchAll(/[A-Za-z']+/g)].map((m) => ({
 		word: letters(m[0]),

@@ -1,6 +1,6 @@
 {
-	"name": "mixaze",
-	"productName": "Mixaze",
+	"name": "klaus",
+	"productName": "Klaus",
 	"version": "1.0.0",
 	"description": "A personal AI assistant for your laptop. Runs on a free local model through Ollama, listens and speaks, and acts on your computer.",
 	"main": "src/main/main.js",
@@ -23,8 +23,8 @@
 		"electron-builder": "^26.0.0"
 	},
 	"build": {
-		"appId": "com.divine.mixaze",
-		"productName": "Mixaze",
+		"appId": "com.divine.klaus",
+		"productName": "Klaus",
 		"files": ["src/**/*", "package.json"],
 		"asarUnpack": ["node_modules/onnxruntime-node/**", "node_modules/sharp/**"],
 		"win": { "target": "nsis" },
@@ -32,7 +32,7 @@
 			"target": "dmg",
 			"category": "public.app-category.productivity",
 			"extendInfo": {
-				"NSMicrophoneUsageDescription": "Mixaze listens to your voice commands."
+				"NSMicrophoneUsageDescription": "Klaus listens to your voice commands."
 			}
 		},
 		"linux": { "target": "AppImage", "category": "Utility" }

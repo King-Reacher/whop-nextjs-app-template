@@ -1,7 +1,7 @@
 import { createOrb } from "./orb.js";
 import { createListener, createSpeaker } from "./voice.js";
 
-const api = window.mixaze;
+const api = window.klaus;
 const $ = (id) => document.getElementById(id);
 const mode = new URLSearchParams(location.search).get("mode") === "compact" ? "compact" : "hud";
 $("app").className = `mode-${mode}`;
@@ -84,7 +84,7 @@ function scrollDown() {
 function addMessage(role, text, extraClass = "") {
 	const wrap = document.createElement("div");
 	wrap.className = `msg ${role === "user" ? "user" : "bot"} ${extraClass}`;
-	wrap.innerHTML = `<div class="who">${role === "user" ? escapeHtml(config.userName || "You") : "Mixaze"}</div><div class="tools"></div><div class="body"></div>`;
+	wrap.innerHTML = `<div class="who">${role === "user" ? escapeHtml(config.userName || "You") : "Klaus"}</div><div class="tools"></div><div class="body"></div>`;
 	const body = wrap.querySelector(".body");
 	if (text) body.innerHTML = renderMarkdown(text);
 	els.messages.appendChild(wrap);
@@ -134,7 +134,7 @@ function speak(text) {
 
 function finishTurn() {
 	setTimeout(() => listener.pause(false), 350);
-	if (listener.mode === "wake") setState("listening", `Say "${capitalise(config.wakeWord)}" to wake me`);
+	if (listener.mode === "wake") setState("listening", `Say "${capitalise(String(config.wakeWord).split(",")[0].trim())}" to wake me`);
 	else setState("idle");
 }
 
@@ -308,7 +308,7 @@ async function pushToTalk() {
 			}, 500);
 		}
 	} catch (err) {
-		toast("I can't use the microphone. Allow microphone access for Mixaze in your system settings.");
+		toast("I can't use the microphone. Allow microphone access for Klaus in your system settings.");
 		setState("error", "Microphone unavailable");
 		console.error(err);
 	}
@@ -321,14 +321,14 @@ async function applyWake(on) {
 	try {
 		if (on) {
 			await listener.startWake();
-			setState("listening", `Say "${capitalise(config.wakeWord)}" to wake me`);
+			setState("listening", `Say "${capitalise(String(config.wakeWord).split(",")[0].trim())}" to wake me`);
 			api.preloadSpeech();
 		} else {
 			listener.off();
 			setState("idle");
 		}
 	} catch {
-		toast("I can't use the microphone. Allow microphone access for Mixaze in your system settings.");
+		toast("I can't use the microphone. Allow microphone access for Klaus in your system settings.");
 		on = false;
 	}
 	els.wake.checked = on;
@@ -492,7 +492,7 @@ $("settings-form").addEventListener("submit", async (e) => {
 		if (!el.name) continue;
 		patch[el.name] = el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value.trim();
 	}
-	if (!patch.wakeWord) patch.wakeWord = "mixaze";
+	if (!patch.wakeWord) patch.wakeWord = "klaus, niklaus";
 	const wasListening = config.alwaysListening;
 	config = await api.setConfig(patch);
 	$("settings-modal").hidden = true;
